@@ -8,7 +8,7 @@
  *   cambian sin cambiar su ?v=. Se guardan la primera vez que se usan.
  * - Whisper, el cerebro y el backend (puertos 8001, 8002, 8080) nunca se guardan.
  */
-const VERSION = 'avatar-senas-v66'; // cambiarla borra las copias viejas (señas incluidas); v67 y v68 no la cambian: solo añaden clips
+const VERSION = 'avatar-senas-v71'; // cambiarla borra las copias viejas (señas incluidas); v71 rehízo señas que ya existían
 const NUCLEO = `${VERSION}-nucleo`;
 const RECURSOS = `${VERSION}-recursos`;
 
@@ -16,7 +16,7 @@ const INICIALES = [
   './',
   './index.html',
   './style.css?v=70',
-  './app.js?v=70',
+  './app.js?v=71',
   './validacion.js?v=65',
   './validaciones.json',
   './cerebro-local.js?v=68',
