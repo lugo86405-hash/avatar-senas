@@ -15,8 +15,8 @@ const RECURSOS = `${VERSION}-recursos`;
 const INICIALES = [
   './',
   './index.html',
-  './style.css?v=65',
-  './app.js?v=69',
+  './style.css?v=70',
+  './app.js?v=70',
   './validacion.js?v=65',
   './validaciones.json',
   './cerebro-local.js?v=68',

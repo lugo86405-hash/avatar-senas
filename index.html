@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=65">
+  <link rel="stylesheet" href="style.css?v=70">
   <script>
     // v65: el tema va antes de pintar la página, para que no parpadee.
     // Alto contraste es el tema oscuro; sin elección guardada, sigue al sistema.
@@ -244,6 +244,8 @@
       </fieldset>
       <label for="val-nota" class="suave">Nota (opcional)</label>
       <textarea id="val-nota" rows="2" placeholder="Por ejemplo: las manos deben alternarse más rápido"></textarea>
+      <a id="val-enviar" class="boton val-enviar" href="#" target="_blank" rel="noopener" hidden>Enviar video de cómo se hace ↗</a>
+      <p id="val-enviar-ayuda" class="val-enviar-ayuda suave" hidden>Abre un formulario de Google con la seña ya escrita. Pide iniciar sesión con una cuenta de Google.</p>
       <p id="val-aviso" class="val-aviso" role="status" aria-live="polite"></p>
       <div class="val-acciones">
         <button type="button" id="val-validar" class="boton boton-ok">✓ Está bien · validar</button>
@@ -272,7 +274,7 @@
       document.getElementById('loader').classList.add('is-error');
     }
   </script>
-  <script type="module" src="app.js?v=69" onerror="showStartupError()"></script>
+  <script type="module" src="app.js?v=70" onerror="showStartupError()"></script>
   <script>
     // v56: app instalable (PWA). El service worker guarda la página, Three.js, el
     // avatar y las señas ya usadas, para abrirla sin internet (solo en https o

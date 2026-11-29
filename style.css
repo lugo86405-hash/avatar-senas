@@ -1589,3 +1589,18 @@ body.modo-validar .loader { left: 50%; }
   #val-fallas input { width: 16px; height: 16px; }
   .val-teclas { display: none; }
 }
+
+/* v70: enviar una corrección con video al formulario de Google */
+.val-enviar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.val-enviar[hidden], .val-enviar-ayuda[hidden] { display: none; }
+.val-enviar-ayuda {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}

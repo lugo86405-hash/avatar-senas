@@ -1422,6 +1422,17 @@ function vistaCamara(viewer, vista, animar = true) {
  * Modo validar (#validar): lista por importancia, el avatar repite la seña elegida
  * y la ficha para aprobarla o anotar qué está mal. Teclas V, C, S y R.
  */
+/** Formulario de Google donde las personas mandan correcciones con video (v70). */
+const FORMULARIO_CORRECCION = {
+  url: 'https://docs.google.com/forms/d/e/1FAIpQLSfgBR0vaII3JHQGG4N4jtVS-IswDYg_Zn1wgdOGSoToO2TUqg/viewform',
+  campoSena: 'entry.1577551716',
+};
+
+function enlaceCorreccion(glosa) {
+  const { url, campoSena } = FORMULARIO_CORRECCION;
+  return `${url}?usp=pp_url&${campoSena}=${encodeURIComponent(glosa)}`;
+}
+
 function setupValidar(viewer, sequencer) {
   const $ = (id) => document.getElementById(id);
   const v = {
@@ -1442,6 +1453,8 @@ function setupValidar(viewer, sequencer) {
     fallas: $('val-fallas'),
     nota: $('val-nota'),
     aviso: $('val-aviso'),
+    enviar: $('val-enviar'),
+    enviarAyuda: $('val-enviar-ayuda'),
     listaBoton: document.querySelector('.val-lista-boton'),
   };
 
@@ -1530,6 +1543,9 @@ function setupValidar(viewer, sequencer) {
   }
 
   function pintarFicha() {
+    v.enviar.hidden = !actual;
+    v.enviarAyuda.hidden = !actual;
+    if (actual) v.enviar.href = enlaceCorreccion(actual);
     if (!actual) {
       v.glosa.textContent = '—';
       v.puesto.textContent = '';
