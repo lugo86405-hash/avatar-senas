@@ -178,6 +178,8 @@ export class CerebroLocal {
     this.quePregunta = conjunto(g.que_pregunta);
     this.cuandoPregunta = conjunto(g.cuando_pregunta);
     this.terminaciones = Object.entries(g.terminaciones); // [['AR', [...]], ['ER', ...], ['IR', ...]]
+    this.futuro = g.futuro ?? [];                         // v72: futuro y condicional (infinitivo + terminación)
+    this.futuroIrreg = g.futuro_irreg ?? {};
     this.noVerbos = conjunto(g.no_verbos);
     this.sustantivosVerbales = conjunto(g.sustantivos_verbales);
     this.cliticos = g.cliticos ?? []; // v57: los más largos primero
@@ -242,6 +244,14 @@ export class CerebroLocal {
           const base = palabra.slice(0, -t.length) + inf;
           if (this.verbos.has(base)) return base;
         }
+      }
+    }
+    for (const t of this.futuro) {                        // v72: "asistiré", "comerías", "tendré"
+      if (palabra.endsWith(t) && palabra.length - t.length >= 3) {
+        const raiz = palabra.slice(0, -t.length);
+        if (this.verbos.has(raiz) && /(AR|ER|IR)$/.test(raiz)) return raiz;
+        const irreg = this.futuroIrreg[raiz];
+        if (irreg && this.verbos.has(irreg)) return irreg;
       }
     }
     return null;
