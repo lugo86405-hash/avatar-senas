@@ -49,6 +49,8 @@ export const CONFIG_SECUENCIA = {
   // Se agrega como ?v= a cada clip. Súbelo al regenerar las animaciones: si no,
   // el navegador puede usar un clip viejo de su caché (hecho para otro esqueleto).
   version: 71,
+  // v74: clips corregidos uno por uno. Cambian solo su ?v= y el resto de la caché se conserva.
+  versionesClip: { ESPINACA: 74 },
 };
 
 export class SecuenciadorSenas extends EventTarget {
@@ -446,7 +448,7 @@ export class SecuenciadorSenas extends EventTarget {
       // El backend envía "animations/…": se usa la carpeta del avatar cargado.
       archivo = archivo.replace(/^(\.\/)?animations\//, this.#config.carpeta);
       try {
-        const gltf = await this.#loader.loadAsync(encodeURI(archivo) + this.#sufijoVersion()); // encodeURI conserva las "/".
+        const gltf = await this.#loader.loadAsync(encodeURI(archivo) + this.#sufijoVersion(archivo)); // encodeURI conserva las "/".
         const clip = this.#prepararClip(gltf, glosa, clave);
         this.#viewer.addClip(clip);
         return clip;
@@ -459,7 +461,7 @@ export class SecuenciadorSenas extends EventTarget {
     let ultimoError = null;
 
     for (const extension of extensiones) {
-      const url = `${carpeta}${encodeURIComponent(glosa)}.${extension}${this.#sufijoVersion()}`; // Admite Ñ y tildes.
+      const url = `${carpeta}${encodeURIComponent(glosa)}.${extension}${this.#sufijoVersion(glosa)}`; // Admite Ñ y tildes.
       try {
         const gltf = await this.#loader.loadAsync(url);
         const clip = this.#prepararClip(gltf, glosa, clave);
@@ -474,8 +476,9 @@ export class SecuenciadorSenas extends EventTarget {
     throw new Error(`No se encontró una animación válida en ${carpeta}${glosa}: ${detalle}`);
   }
 
-  #sufijoVersion() {
-    const v = this.#config.version;
+  #sufijoVersion(ruta = '') {
+    const nombre = String(ruta).split('/').pop().replace(/\.[^.]*$/, '');
+    const v = this.#config.versionesClip?.[nombre] ?? this.#config.version;
     return v ? `?v=${encodeURIComponent(v)}` : '';
   }
 

@@ -16,7 +16,7 @@ const INICIALES = [
   './',
   './index.html',
   './style.css?v=70',
-  './app.js?v=72',
+  './app.js?v=74',
   './validacion.js?v=65',
   './validaciones.json',
   './cerebro-local.js?v=72',
