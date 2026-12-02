@@ -17,7 +17,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ControlFacial } from './control-facial.js?v=64';
 // ?v= obliga al navegador a descargar la versión nueva tras un cambio.
-import { SecuenciadorSenas } from './secuenciador-senas.js?v=74';
+import { SecuenciadorSenas } from './secuenciador-senas.js?v=75';
 import { setEstilo } from './estilo-anime.js?v=51';
 import { TransicionNatural } from './transicion-natural.js?v=51';
 import { InterpreteVivo } from './interprete-vivo.js?v=55';
@@ -236,6 +236,11 @@ class AvatarViewer {
     this.controls.enableDamping = true; // El giro frena con suavidad.
     this.controls.dampingFactor = 0.08;
     this.controls.target.set(0, 1.2, 0);
+    // v75: el giro vertical queda entre 35° por encima y 15° por debajo de la horizontal. Así no se llega
+    // a planos cenitales ni contrapicados que tapan las manos o deforman la seña (antes se podía ver
+    // al avatar desde los pies o desde arriba de la cabeza). Todas las vistas del modo validar están dentro.
+    this.controls.minPolarAngle = THREE.MathUtils.degToRad(55);
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(105);
   }
 
   #observeResize() {
