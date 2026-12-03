@@ -50,7 +50,7 @@ export const CONFIG_SECUENCIA = {
   // el navegador puede usar un clip viejo de su caché (hecho para otro esqueleto).
   version: 71,
   // v74: clips corregidos uno por uno. Cambian solo su ?v= y el resto de la caché se conserva.
-  versionesClip: { ESPINACA: 74, DESPEDIDA: 75 },
+  versionesClip: { ESPINACA: 74, DESPEDIDA: 76 },
 };
 
 export class SecuenciadorSenas extends EventTarget {
