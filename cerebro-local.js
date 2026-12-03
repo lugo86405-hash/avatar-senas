@@ -198,6 +198,25 @@ export class CerebroLocal {
     this.pegadosFijos = new Map(Object.entries(d.pegados_fijos ?? {}));
     this.personas = new Set(d.personas ?? []);                // v68
     this.lugarPropio = new Map(Object.entries(d.lugar_propio ?? {}));
+    const v = g.v77 ?? {};                                 // v77: gramática avanzada
+    this.noLematizar = new Set(v.no_lematizar ?? []);
+    this.tiempoSiPrecede = new Set(v.tiempo_si_precede ?? []);
+    this.antesTiempo = new Set(v.antes_tiempo ?? []);
+    this.antesTiempoLa = new Set(v.antes_tiempo_la ?? []);
+    this.dicenCuando = new Set(v.dicen_cuando ?? []);
+    this.lugaresSust = new Set(v.lugares ?? []);
+    this.lugarDet = new Set(v.lugar_det ?? []);
+    this.preteritoIrregular = new Set(v.preterito_irregular ?? []);
+    this.futuroIrSer = new Set(v.futuro_ir_ser ?? []);
+    this.haber = new Set(v.haber ?? []);
+    this.negativos = new Set(v.negativos ?? []);
+    this.adjetivosAntes = new Set(v.adjetivos_antes ?? []);
+    this.unidadesTiempo = new Set(v.unidades_tiempo ?? []);
+    this.noSustantivos = new Set(v.no_sustantivos ?? []);
+    this.antesSustantivo = new Set(v.antes_sustantivo ?? []);
+    this.verbosDeConsumo = new Set(v.verbos_de_consumo ?? []);
+    this.trasVenir = new Set(v.tras_venir ?? []);
+    this.antesVerbo = new Set(v.antes_verbo ?? []);
     this.senas = new Map(Object.entries(datos.diccionario.senas));
     this.letras = new Map(Object.entries(datos.diccionario.letras));
   }
@@ -216,6 +235,7 @@ export class CerebroLocal {
     for (const parte of texto.split(SIGNOS)) {
       if (!parte) continue;
       if (SOLO_SIGNOS.test(parte)) {
+        actual.corte = parte;                              // v77: la coma une condición y resultado
         if (parte.includes('?')) actual.pregunta = true;
         if (parte.includes('!')) actual.exclamacion = true;
         cerrar();
@@ -237,7 +257,7 @@ export class CerebroLocal {
   }
 
   /** Verbo del vocabulario del que viene una conjugación regular, o null. */
-  verboBase(palabra) {
+  verboBase(palabra, ortografia = true) {
     for (const [inf, terms] of this.terminaciones) {
       for (const t of terms) {
         if (palabra.endsWith(t) && palabra.length - t.length >= 2) {
@@ -254,7 +274,200 @@ export class CerebroLocal {
         if (irreg && this.verbos.has(irreg)) return irreg;
       }
     }
+    return this.#verboBaseV77(palabra, ortografia);
+  }
+
+  /** Glosa de un infinitivo: el verbo, o la seña a la que lleva su sinónimo (v77). */
+  #lema(base) {
+    if (this.verbos.has(base)) return base;
+    const destino = this.sinonimos.get(base);
+    if (destino !== undefined && this.vocabulario.has(destino) && /(AR|ER|IR)$/.test(base) && base.length >= 4) return destino;
     return null;
+  }
+
+  /** Raíz con la última vocal revertida: i -> e, u -> o (la u de "gu"/"qu" no cuenta). */
+  #cambioRaiz(raiz) {
+    for (let k = raiz.length - 1; k >= 0; k -= 1) {
+      const c = raiz[k];
+      if (c === 'U' && k > 0 && 'GQ'.includes(raiz[k - 1])) continue;
+      if ('AEO'.includes(c)) return null;
+      if (c === 'I') return raiz.slice(0, k) + 'E' + raiz.slice(k + 1);
+      if (c === 'U') return raiz.slice(0, k) + 'O' + raiz.slice(k + 1);
+    }
+    return null;
+  }
+
+  /** v77: infinitivos con seña de sustantivo, e->i / o->u, -gué/-qué/-cé y gerundios con y. */
+  #verboBaseV77(palabra, ortografia = true) {
+    for (const [inf, terms] of this.terminaciones) {
+      for (const t of terms) {
+        if (palabra.endsWith(t) && palabra.length - t.length >= 2) {
+          const glosa = this.#lema(palabra.slice(0, -t.length) + inf);
+          if (glosa) return glosa;
+        }
+      }
+    }
+    for (const t of ['IENDO', 'IERON', 'IO']) {
+      if (palabra.endsWith(t) && palabra.length - t.length >= 2) {
+        const raiz = this.#cambioRaiz(palabra.slice(0, -t.length));
+        const glosa = raiz ? this.#lema(raiz + 'IR') : null;
+        if (glosa) return glosa;
+      }
+    }
+    for (const [t, inf] of [['GUE', 'GAR'], ['QUE', 'CAR'], ['CE', 'ZAR']]) {
+      if (ortografia && palabra.endsWith(t) && palabra.length - t.length >= 2) {
+        const glosa = this.#lema(palabra.slice(0, -t.length) + inf);
+        if (glosa) return glosa;
+      }
+    }
+    for (const t of ['YENDO', 'YERON', 'YO']) {
+      if (palabra.endsWith(t) && palabra.length - t.length >= 1) {
+        for (const inf of ['ER', 'IR']) {
+          const glosa = this.#lema(palabra.slice(0, -t.length) + inf);
+          if (glosa) return glosa;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** "cocina" (COCINA / COCINAR) y "vino" (VINO / VENIR) según las palabras de al lado (v77). */
+  #homografo(n, i, bajas, items, palabras) {
+    const [sustantivo, verbo] = n === 'COCINA' ? ['COCINA', 'COCINAR'] : ['VINO', 'VENIR'];
+    const previa = i > 0 ? bajas[i - 1] : null;
+    const previaGlosa = items.length ? items.at(-1).glosa : null;
+    const siguiente = i + 1 < bajas.length ? bajas[i + 1] : null;
+    if (previa !== null && this.antesSustantivo.has(previa)) return sustantivo;
+    if (n === 'VINO' && this.verbosDeConsumo.has(previaGlosa)) return sustantivo;
+    const inicial = i > 0 ? palabras[i - 1].slice(0, 1) : '';
+    const nombrePropio = i > 0 && inicial !== '' && inicial === inicial.toUpperCase() && inicial !== inicial.toLowerCase()
+      && previaGlosa !== null && !this.vocabulario.has(previaGlosa);
+    if (this.personas.has(previaGlosa) || SUJETOS.has(previaGlosa) || nombrePropio || (previa !== null && this.antesVerbo.has(previa))
+        || (n === 'VINO' && siguiente !== null && this.trasVenir.has(siguiente))) return verbo;
+    return sustantivo;
+  }
+
+  /** 'futuro', 'pasado' o null para una forma verbal (Regla 1, v77). */
+  #tiempoVerbal(b, n, glosa) {
+    if (glosa === null) return null;
+    if (['IRE', 'IREMOS', 'IREIS'].includes(n) || ['irá', 'irás', 'irán'].includes(b)) return 'futuro';
+    const verbal = this.esVerbo(glosa) || this.verboBase(n) !== null || (this.sinonimos.get(n) === glosa && this.verbos.has(glosa));
+    if (!verbal || n === glosa) return null;
+    for (const t of ['EMOS', 'EIS', 'AN', 'AS', 'A', 'E']) {
+      if (n.endsWith(t) && n.length - t.length >= 3) {
+        const raiz = n.slice(0, -t.length);
+        const infinitivo = this.verbos.has(raiz) || Object.hasOwn(this.futuroIrreg, raiz)
+          || (/(AR|ER|IR)$/.test(raiz) && this.#lema(raiz));
+        if (infinitivo && (['EMOS', 'EIS', 'E'].includes(t) || ['á', 'ás', 'án'].some((f) => b.endsWith(f)))) return 'futuro';
+      }
+    }
+    if (this.preteritoIrregular.has(b) || this.futuroIrSer.has(b)) return 'pasado';
+    if ((b.endsWith('é') || b.endsWith('ó')) && b.length >= 4) return 'pasado';
+    for (const [t, infinitivos] of [['ASTE', ['AR']], ['ARON', ['AR']], ['ISTE', ['ER', 'IR']], ['IERON', ['ER', 'IR']],
+      ['I', ['ER', 'IR']]]) {
+      if (t === 'I' && !(b.endsWith('í') && b.length >= 4)) continue;   // "comí", "viví", "salí" (con tilde)
+      if (n.endsWith(t) && infinitivos.some((inf) => {
+        const base = n.slice(0, -t.length) + inf;
+        return this.#lema(base) || this.sinonimos.has(base);
+      })) return 'pasado';
+    }
+    return null;
+  }
+
+  /** Regla 4: ¿la glosa va en el bloque de tiempo? */
+  #esTiempo(x, bajas) {
+    const g = x.glosa;
+    if (!this.tiempo.has(g) && !this.tiempoSiPrecede.has(g)) return false;
+    if (!this.tiempoSiPrecede.has(g)) return true;
+    const p = x.pos;
+    if (p === undefined || p === null) return x.origen.split(/\s+/).filter(Boolean).length > 1;
+    const previa = p > 0 ? bajas[p - 1] : null;
+    const previa2 = p > 1 ? bajas[p - 2] : null;
+    return (previa !== null && this.antesTiempo.has(previa)) || (previa === 'la' && previa2 !== null && this.antesTiempoLa.has(previa2));
+  }
+
+  /** Regla 4: el bloque del lugar ("en la clínica", "dentro de la casa"). */
+  #lugar(items, bajas) {
+    const bloque = [];
+    for (const x of items) {
+      const p = x.pos;
+      if (!this.lugaresSust.has(x.glosa) || p === undefined || p === null || x.numero) continue;
+      let k = p - 1;
+      while (k >= 0 && this.lugarDet.has(bajas[k])) k -= 1;
+      if (k >= 0 && (bajas[k] === 'en' || (bajas[k] === 'de' && k > 0 && bajas[k - 1] === 'dentro'))) {
+        for (const y of items) {
+          if (y.pos !== undefined && y.pos !== null && k < y.pos && y.pos <= p && !contiene(bloque, y)) bloque.push(y);
+        }
+      }
+    }
+    return bloque;
+  }
+
+  #esSustantivo(x) {
+    const g = x.glosa;
+    return this.vocabulario.has(g) && !this.esVerbo(g) && !x.numero && !SUJETOS.has(g)
+      && !this.interrogativas.has(g) && !this.adjetivosAntes.has(g) && !this.noSustantivos.has(g)
+      && !['SUYO', 'MIO', 'ESE', 'TUYO', 'NUESTRO'].includes(g) && !this.cortesia.has(g)
+      && !x.direccion && !x.origen.toLowerCase().endsWith('mente');
+  }
+
+  /** Regla 5: "el carro de mi papá" -> MIO PAPA SUYO CARRO (v77). */
+  #posesion(itemsEntrada, bajas, palabras) {
+    const items = [...itemsEntrada];
+    const DET = ['mi', 'tu', 'su', 'nuestro', 'nuestra', 'la', 'el', 'los', 'las', 'mis', 'tus', 'sus'];
+    for (const a of [...items]) {
+      const p = a.pos;
+      if (p === undefined || p === null || !this.#esSustantivo(a) || this.personas.has(a.glosa) || p + 2 >= bajas.length) continue;
+      if (bajas[p + 1] !== 'de' && bajas[p + 1] !== 'del') continue;
+      let k = p + 2;
+      while (k < bajas.length && DET.includes(bajas[k])) k += 1;
+      const poseedor = items.find((y) => y.pos === k);
+      if (poseedor === undefined) continue;
+      const g = poseedor.glosa;
+      const inicial = palabras[k].slice(0, 1);
+      const nombre = inicial !== '' && inicial === inicial.toUpperCase() && inicial !== inicial.toLowerCase()
+        && !this.vocabulario.has(g) && !this.esVerbo(g);
+      if (!(this.personas.has(g) || g === 'EL' || g === 'ELLA' || nombre)) continue;
+      items.splice(items.findIndex((y) => iguales(y, a)), 1);
+      const donde = items.findIndex((y) => iguales(y, poseedor)) + 1;
+      items.splice(donde, 0, { glosa: 'SUYO', origen: 'de', relativo: false }, a);
+    }
+    return items;
+  }
+
+  /** Regla 7: el sustantivo antes del número y del adjetivo (v77). */
+  #ordenNominal(itemsEntrada) {
+    const items = [...itemsEntrada];
+    let k = 0;
+    while (k < items.length - 1) {
+      const x = items[k];
+      if (x.numero) {
+        let fin = k;
+        while (fin + 1 < items.length && items[fin + 1].numero && items[fin + 1].origen === x.origen) fin += 1;
+        if (fin + 1 < items.length) {
+          const y = items[fin + 1];
+          if (this.#esSustantivo(y) && y.pos === x.pos_fin + 1 && !this.unidadesTiempo.has(y.glosa) && !this.tiempo.has(y.glosa)) {
+            const grupo = items.slice(k, fin + 1);
+            for (const g of grupo) g.mod = y;
+            items.splice(k, fin + 2 - k, y, ...grupo);
+            k = fin + 2;
+            continue;
+          }
+        }
+        k = fin + 1;
+        continue;
+      }
+      const y = items[k + 1];
+      if (this.adjetivosAntes.has(x.glosa) && x.pos !== undefined && x.pos !== null && this.#esSustantivo(y) && y.pos === x.pos + 1) {
+        x.mod = y;
+        items[k] = y;
+        items[k + 1] = x;
+        k += 2;
+        continue;
+      }
+      k += 1;
+    }
+    return items;
   }
 
   /** Verbo al que se le pegó un pronombre ("enseñarte" -> ENSEÑAR), o null. */
@@ -262,7 +475,7 @@ export class CerebroLocal {
     for (const c of this.cliticos) {
       if (palabra.endsWith(c) && palabra.length - c.length >= 2) {
         const base = palabra.slice(0, -c.length);
-        const glosa = this.sinonimos.get(base) || (this.verbos.has(base) ? base : null) || this.verboBase(base);
+        const glosa = this.sinonimos.get(base) || (this.verbos.has(base) ? base : null) || this.verboBase(base, false);
         if (this.verbos.has(glosa)) return glosa;
       }
     }
@@ -516,6 +729,8 @@ export class CerebroLocal {
     let emocion = null;
     let verboTu = null;                                  // v60: verbo en segunda persona sin sujeto
     let tuPendiente = false;
+    let tiempoVerbal = null;                             // v77: 'futuro' o 'pasado' del primer verbo conjugado
+    let verboVisto = false;
     let i = 0;
     while (i < palabras.length) {
       const expresion = this.expresiones.find(({ partes }) =>
@@ -539,7 +754,9 @@ export class CerebroLocal {
       if (numero !== null) {
         const [valor, usadas, cifras] = numero;
         const origen = palabras.slice(i, i + usadas).join(' ');
-        for (const g of senasNumero(valor, cifras)) items.push({ glosa: g, origen, relativo: false });
+        for (const g of senasNumero(valor, cifras)) {
+          items.push({ glosa: g, origen, relativo: false, numero: true, pos: i, pos_fin: i + usadas - 1 });
+        }
         i += usadas;
         continue;
       }
@@ -589,14 +806,26 @@ export class CerebroLocal {
         }
       } else if (DEMOSTRATIVOS.has(b)) {
         glosa = 'ESE';
+      } else if (n === 'COCINA' || n === 'VINO') {
+        glosa = this.#homografo(n, i, bajas, items, palabras);   // v77
       } else if (this.omitir.has(n)) {
         glosa = null;
       } else {
-        glosa = this.sinonimos.get(n) || (this.vocabulario.has(n) ? n : this.verboBase(n)) || this.sinCliticos(n) || n;
+        const noLem = this.noLematizar.has(n);
+        glosa = this.sinonimos.get(n) || ((this.vocabulario.has(n) || noLem) ? n : this.verboBase(n))
+          || (noLem ? null : this.sinCliticos(n)) || n;
+      }
+      if (this.haber.has(b) && i + 1 < bajas.length && (bajas[i + 1].endsWith('ado') || bajas[i + 1].endsWith('ido'))
+          && tiempoVerbal === null) {
+        tiempoVerbal = 'pasado';                         // v77: "he comido"
+      } else if (tiempoVerbal === null && glosa && !verboVisto) {
+        tiempoVerbal = this.#tiempoVerbal(b, n, glosa);
+        verboVisto = tiempoVerbal !== null || this.esVerbo(glosa);   // decide el primer verbo
       }
       if (b === 'eres' || b === 'estás') {
         tuPendiente = verboTu === null;
       } else if (verboTu === null && glosa !== null && this.verbos.has(glosa) && n !== glosa && SEGUNDA_PERSONA.test(n)
+          && !(b.endsWith('é') || b.endsWith('í'))     // v77: "gasté", "asistí" son primera persona
           && !(i > 0 && DETERMINANTES.has(bajas[i - 1]))) {
         tuPendiente = true;                              // "vives", "comiste", "quieres" (no "las preguntas")
       }
@@ -610,16 +839,21 @@ export class CerebroLocal {
 
     const conDireccion = this.#direccionar(items, bajas, normas, palabras, memoria);   // v67-v68: verbos direccionales y personas en el espacio
     items.length = 0;
-    items.push(...conDireccion);
+    items.push(...this.#ordenNominal(this.#posesion(conDireccion, bajas, palabras)));   // v77, Reglas 5 y 7
+    const contexto = memoria ?? {};
 
     // --- orden de la LSC
+    const conModificadores = (bloque) => items.filter((x) => contiene(bloque, x) || bloque.some((y) => x.mod === y));
     const cortesia = items.filter((x) => this.cortesia.has(x.glosa));
-    const tiempo = items.filter((x) => this.tiempo.has(x.glosa));
+    let tiempo = conModificadores(items.filter((x) => this.#esTiempo(x, bajas)));
     const preguntas = items.filter((x) => this.interrogativas.has(x.glosa) && !x.relativo);
-    let resto = items.filter((x) => !contiene(cortesia, x) && !contiene(tiempo, x) && !contiene(preguntas, x));
+    const lugar = conModificadores(this.#lugar(items, bajas)).filter((x) => !contiene(tiempo, x) && !contiene(cortesia, x));
+    let resto = items.filter((x) => !contiene(cortesia, x) && !contiene(tiempo, x) && !contiene(preguntas, x) && !contiene(lugar, x));
     // sujeto antes del verbo: TU HERMANO VIVIR DONDE
+    const primera = resto.length ? (resto[0].pos !== undefined && resto[0].pos !== null && this.#personaForma(bajas[resto[0].pos]) === '1') : false;
     if (resto.length >= 2 && this.esVerbo(resto[0].glosa)
-        && (PRONOMBRES.has(resto[1].glosa) || POSESIVOS.has(resto[1].glosa))) {
+        && (PRONOMBRES.has(resto[1].glosa) || POSESIVOS.has(resto[1].glosa))
+        && !(primera && !PRONOMBRES.has(resto[1].glosa))) {   // v77: "colgué mi abrigo" no se invierte
       const largo = (POSESIVOS.has(resto[1].glosa) && resto.length >= 3 && !this.esVerbo(resto[2].glosa)) ? 2 : 1;
       resto = [...resto.slice(1, 1 + largo), ...resto.slice(0, 1), ...resto.slice(1 + largo)];
     }
@@ -648,9 +882,32 @@ export class CerebroLocal {
       const donde = resto.indexOf(verboTu);
       if (donde >= 0) resto = [...resto.slice(0, donde), tu, ...resto.slice(donde)];
     }
+    // v77: sujeto tácito de primera persona en oraciones compuestas
+    if (o.compuesta && !o.causa && verboTu === null && !items.some((x) => SUJETOS.has(x.glosa))) {
+      for (let k = 0; k < resto.length; k += 1) {
+        const x = resto[k];
+        if (x.pos !== undefined && x.pos !== null && this.esVerbo(x.glosa) && !x.direccion) {
+          if (this.#personaForma(bajas[x.pos]) === '1') {
+            const yo = quitarTildes(bajas[x.pos]).endsWith('mos') ? 'NOSOTROS' : 'YO';
+            resto = [...resto.slice(0, k), { glosa: yo, origen: x.origen, relativo: false }, ...resto.slice(k)];
+          }
+          break;
+        }
+      }
+    }
+    // v77, Regla 6: "no ... nada / nunca / jamás": sobra el NO
+    let doble = false;
+    let negadosDoble = [];
+    const primeroNo = resto.findIndex((x) => x.glosa === 'NO');
+    if (primeroNo >= 0 && resto.slice(primeroNo + 1).some((x) => this.negativos.has(x.glosa))) {
+      doble = true;
+      const verbo = resto.slice(primeroNo + 1).find((x) => this.esVerbo(x.glosa));
+      negadosDoble = [...(verbo ? [verbo] : []), ...resto.slice(primeroNo + 1).filter((x) => this.negativos.has(x.glosa))];
+      resto = resto.filter((x) => x.glosa !== 'NO');
+    }
     // negación: NO después del primer verbo que la sigue; si no hay verbo, al final
     const cuerpo = [];
-    const negados = [];
+    const negados = [...negadosDoble];
     let pendientes = 0;
     const agregarNo = () => {
       for (let k = 0; k < pendientes; k += 1) cuerpo.push({ glosa: 'NO', origen: 'no' });
@@ -672,7 +929,16 @@ export class CerebroLocal {
     const conYa = (cuerpo.length > 1 && !cuerpo.some((x) => x.glosa === 'NO'))
       ? [...cuerpo.filter((x) => x.glosa !== 'YA'), ...cuerpo.filter((x) => x.glosa === 'YA')]
       : cuerpo;
-    const ordenados = [...cortesia, ...tiempo, ...conYa, ...preguntas];
+    // v77, Regla 1: FUTURO al inicio o YA al final si la oración no dice cuándo
+    const tieneTiempo = tiempo.length > 0 || Boolean(contexto.tiempo) || items.some((x) => this.dicenCuando.has(x.glosa));
+    if (tiempo.length) contexto.tiempo = true;
+    const negativa = doble || (conYa.some((x) => x.glosa === 'NO') && conYa.length > 1);
+    if (!tieneTiempo && tiempoVerbal === 'futuro') {
+      tiempo = [{ glosa: 'FUTURO', origen: '', relativo: false }, ...tiempo];
+    } else if (!tieneTiempo && tiempoVerbal === 'pasado' && !negativa && conYa.length && !conYa.some((x) => x.glosa === 'YA')) {
+      conYa.push({ glosa: 'YA', origen: '', relativo: false });
+    }
+    const ordenados = [...cortesia, ...tiempo, ...lugar, ...conYa, ...preguntas];
 
     // --- tipo de oración y expresión facial
     const glosas = ordenados.map((x) => x.glosa + (x.direccion ? `_${x.direccion}` : ''));
@@ -682,7 +948,7 @@ export class CerebroLocal {
       [tipo, expresion] = ['pregunta_abierta', 'pregunta_abierta'];
     } else if (o.pregunta) {
       [tipo, expresion] = ['pregunta_si_no', 'pregunta_si_no'];
-    } else if (glosas.includes('NO') && glosas.length > 1) {
+    } else if ((glosas.includes('NO') && glosas.length > 1) || doble) {
       [tipo, expresion] = ['negativa', null];
     } else if (emocion) {
       [tipo, expresion] = ['emocion', emocion];
@@ -702,6 +968,10 @@ export class CerebroLocal {
       } else x.expresion = expresion;
       if (x.relativo && x.expresion === null) x.expresion = 'neutral';  // "donde vivo": sin ceño
     }
+    if (o.condicion) {                                   // v77, Regla 3: cejas arriba en toda la condición
+      tipo = 'condicional';
+      for (const x of ordenados) x.expresion = 'cejas_arriba';
+    }
 
     return {
       texto: o.texto.trim(),
@@ -714,10 +984,80 @@ export class CerebroLocal {
     };
   }
 
+  /** Parte una oración en el texto de antes de [inicio, fin) y el de después (v77). */
+  #partir(o, inicio, fin) {
+    const antes = { ...o, texto: o.texto.slice(0, inicio) };
+    delete antes.ultima;
+    const despues = { texto: o.texto.slice(fin), pregunta: false, exclamacion: false, ultima: o.ultima ?? false };
+    return [antes, despues];
+  }
+
+  /** v77, Reglas 2 y 3: separa causa y efecto ("porque") y marca las condicionales ("si ..."). */
+  #compuestas(oraciones) {
+    const salida = [];
+    const pendientes = [...oraciones];
+    while (pendientes.length) {
+      const o = pendientes.shift();
+      const marcas = [...o.texto.matchAll(PALABRA)];
+      const bajas = marcas.map((m) => m[0].normalize('NFC').toLowerCase());
+      const j = bajas.findIndex((b, k) => b === 'porque' && k > 0 && k < bajas.length - 1);
+      if (j >= 0 && !o.causa) {
+        const [efecto, causa] = this.#partir(o, marcas[j].index, marcas[j].index + marcas[j][0].length);
+        efecto.compuesta = true;
+        causa.compuesta = true;
+        causa.causa = true;
+        pendientes.unshift(efecto, causa);
+        continue;
+      }
+      if (bajas.length > 1 && bajas[0] === 'si' && !o.condicion && !o.pregunta) {
+        o.condicion = true;
+        o.compuesta = true;
+        const siguiente = pendientes.length ? pendientes[0] : null;
+        if (siguiente !== null && !siguiente.causa && (o.corte ?? '').trim() === ',') {
+          siguiente.compuesta = true;
+        } else {
+          let corte = -1;
+          for (let k = 2; k < bajas.length; k += 1) {
+            if (bajas[k] === 'entonces' || bajas[k] === 'no') { corte = k; break; }
+          }
+          if (corte >= 0) {
+            const inicio = marcas[corte].index;
+            const fin = bajas[corte] === 'entonces' ? inicio + marcas[corte][0].length : inicio;
+            const [condicion, consecuencia] = this.#partir(o, inicio, fin);
+            consecuencia.compuesta = true;
+            salida.push(condicion);
+            pendientes.unshift(consecuencia);
+            continue;
+          }
+        }
+      }
+      salida.push(o);
+    }
+    return salida;
+  }
+
   /** Frase en español -> oraciones con glosas en orden LSC y expresión por glosa. */
   analizar(texto) {
     const memoria = { lugar: new Map(), recientes: [] };   // v68: las personas quedan en su lugar de una oración a otra
-    const oraciones = this.#oraciones(quitarSignosRaros(texto)).map((o) => this.#analizarOracion(o, memoria));
+    const oraciones = [];
+    for (const o of this.#compuestas(this.#oraciones(quitarSignosRaros(texto)))) {
+      let r = this.#analizarOracion(o, memoria);
+      if (o.causa) {                                      // v77, Regla 2: EFECTO POR_QUE CAUSA, en una sola oración
+        const previa = oraciones.pop();
+        const marca = previa.glosa_lsc.slice(previa.glosas.join(' ').length);
+        const glosas = [...previa.glosas, 'POR_QUE', ...r.glosas];
+        r = {
+          texto: `${previa.texto} porque ${r.texto}`,
+          tipo: previa.tipo,
+          glosas,
+          expresiones: [...previa.expresiones, 'pregunta_wh', ...r.expresiones],
+          con_sena: [...previa.con_sena, true, ...r.con_sena],
+          omitidas: [...previa.omitidas, 'porque', ...r.omitidas],
+          glosa_lsc: glosas.join(' ') + marca,
+        };
+      }
+      oraciones.push(r);
+    }
     return {
       oraciones,
       glosas: oraciones.flatMap((o) => o.glosas),
