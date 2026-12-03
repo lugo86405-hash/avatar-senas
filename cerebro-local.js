@@ -217,6 +217,16 @@ export class CerebroLocal {
     this.verbosDeConsumo = new Set(v.verbos_de_consumo ?? []);
     this.trasVenir = new Set(v.tras_venir ?? []);
     this.antesVerbo = new Set(v.antes_verbo ?? []);
+    const nm = g.v78 ?? {};                                // v78: marcadores no manuales
+    this.nm = {
+      comunicacion: new Set(nm.comunicacion ?? []), pasado: new Set(nm.pasado ?? []), futuro: new Set(nm.futuro ?? []),
+      contraste: new Set(nm.contraste ?? []), intensidadAlta: new Set(nm.intensidad_alta ?? []),
+      intensidadBaja: new Set(nm.intensidad_baja ?? []), esfuerzo: new Set(nm.esfuerzo ?? []),
+      asentir: new Set(nm.asentir ?? []), duda: new Set(nm.duda ?? []), grado: new Set(nm.grado ?? []),
+      cita: new Set(nm.cita ?? []), determinantes: new Set(nm.determinantes ?? []), tema: new Set(nm.tema ?? []),
+      copulas: new Set(nm.copulas ?? []),
+      pausas: { condicion: 220, tema: 200, por_que: 200, cita: 200, contraste: 180, pregunta: 350, ...(nm.pausas ?? {}) },
+    };
     this.senas = new Map(Object.entries(datos.diccionario.senas));
     this.letras = new Map(Object.entries(datos.diccionario.letras));
   }
@@ -973,15 +983,132 @@ export class CerebroLocal {
       for (const x of ordenados) x.expresion = 'cejas_arriba';
     }
 
+    const [canales, meta] = this.#noManuales(ordenados, tipo, bajas, normas);   // v78
+    meta.corte = o.corte ?? '';
+    o._meta = meta;
     return {
       texto: o.texto.trim(),
       tipo,
       glosas,
       expresiones: ordenados.map((x) => x.expresion),
+      ...canales,
       con_sena: glosas.map((g) => this.vocabulario.has(g)),
       omitidas,
       glosa_lsc: glosas.join(' ') + (MARCAS[tipo] ?? ''),
     };
+  }
+
+  /**
+   * v78: canales no manuales de una oración (postura, mirada, cabeza, pausa) y lo que hace falta
+   * para las reglas entre oraciones. Cambia la expresión de las glosas de grado y de duda.
+   */
+  #noManuales(ordenados, tipo, bajas, normas) {
+    const nm = this.nm;
+    const n = ordenados.length;
+    const posturas = Array(n).fill('centro');
+    const miradas = Array(n).fill('camara');
+    const cabeza = Array(n).fill(null);
+    const pausas = Array(n).fill(0);
+    const hay = (v) => v !== undefined && v !== null;
+    let hablante = null;
+    const carasLibres = new Set([...this.emociones.values(), 'neutral']);
+    ordenados.forEach((x, k) => {
+      const g = x.glosa;
+      const p = x.pos;
+      const d = x.direccion;
+      if (nm.pasado.has(g)) posturas[k] = 'inclinar_atras';           // eje del tiempo en el torso
+      else if (nm.futuro.has(g)) posturas[k] = 'inclinar_adelante';
+      if (d && d.includes('_')) {                                      // mirada al destino del verbo
+        const destino = d.split('_')[1];
+        if (destino === '3D' || destino === '3I') miradas[k] = `locus_${destino}`;
+      } else if (x.lugarMem === '3D' || x.lugarMem === '3I') {        // o a la persona ubicada
+        miradas[k] = `locus_${x.lugarMem}`;
+      }
+      if (nm.asentir.has(g) && tipo !== 'negativa') cabeza[k] = 'asentir';
+      const libre = x.expresion === null || x.expresion === undefined || carasLibres.has(x.expresion);
+      if (nm.duda.has(g)) {
+        cabeza[k] = 'ladeo_duda';
+        if (libre) x.expresion = 'duda';
+        return;
+      }
+      if (!libre) return;
+      const grado = hay(p) && ((p > 0 && nm.grado.has(bajas[p - 1]))
+        || (p + 1 < bajas.length && nm.grado.has(bajas[p + 1]) && this.esVerbo(g)));
+      if (nm.esfuerzo.has(g)) x.expresion = 'esfuerzo';
+      else if (nm.intensidadAlta.has(g) && grado) x.expresion = 'intensidad_alta';
+      else if (nm.intensidadBaja.has(g)) x.expresion = 'intensidad_baja';
+    });
+    // contraste dentro de la oración: "caro pero bueno", "esto es mejor que aquello"
+    const pero = ordenados.findIndex((x) => x.glosa === 'PERO');
+    const comparar = ordenados.findIndex((x) => nm.contraste.has(x.glosa));
+    let frontera = null;
+    if (pero > 0 && pero < n - 1) frontera = pero - 1;
+    else if (comparar >= 0 && comparar < n - 1) frontera = comparar;
+    if (frontera !== null) {
+      for (let k = 0; k < n; k++) if (posturas[k] === 'centro') posturas[k] = k <= frontera ? 'giro_3D' : 'giro_3I';
+      pausas[frontera] = Math.max(pausas[frontera], nm.pausas.contraste);
+    }
+    // cambio de rol: verbo de comunicación de una tercera persona ubicada en el espacio
+    ordenados.forEach((x, k) => {
+      const p = x.pos;
+      const d = x.direccion;
+      if (!nm.comunicacion.has(x.glosa) || !hay(p)) return;
+      let quien;
+      if (d && d.includes('_')) {
+        quien = d.split('_')[0];
+      } else {
+        const antes = ordenados.filter((y) => hay(y.pos) && y.pos < p && (y.lugarMem === '3D' || y.lugarMem === '3I'))
+          .map((y) => y.lugarMem);
+        quien = antes.length ? antes[antes.length - 1] : null;
+        if (quien) miradas[k] = `locus_${quien}`;
+      }
+      if (quien !== '3D' && quien !== '3I') return;
+      let q = null;
+      for (let j = p + 1; j < bajas.length; j++) if (nm.cita.has(bajas[j])) { q = j; break; }
+      const cita = [];
+      ordenados.forEach((y, j) => { if (q !== null && hay(y.pos) && y.pos > q) cita.push(j); });
+      if (cita.length) {                                   // cita indirecta dentro de la oración
+        for (const j of cita) posturas[j] = `giro_${quien}`;
+        const borde = cita[0] - 1;
+        if (borde >= 0) pausas[borde] = Math.max(pausas[borde], nm.pausas.cita);
+        hablante = null;
+      } else {
+        hablante = quien;                                  // la cita viene en la oración siguiente
+      }
+    });
+    const tema = tipo === 'afirmativa' && n > 0 && bajas.length > 0 && nm.determinantes.has(bajas[0])
+      && !normas.some((w) => nm.copulas.has(w))
+      && ordenados.every((x) => this.#esSustantivo(x) || nm.tema.has(x.glosa))
+      && ordenados.some((x) => this.#esSustantivo(x));
+    return [{ posturas, miradas, cabeza, pausas_ms: pausas }, { hablante, tema }];
+  }
+
+  /** v78: reglas no manuales que cruzan oraciones: cita directa, PERO tras coma, tema y pausas finales. */
+  #noManualesEntre(oraciones, metas) {
+    const nm = this.nm;
+    oraciones.forEach((r, i) => {
+      const m = metas[i];
+      const pausas = r.pausas_ms;
+      if (!pausas.length) return;
+      if (r.tipo === 'pregunta_si_no' || r.tipo === 'pregunta_abierta') pausas[pausas.length - 1] = Math.max(pausas[pausas.length - 1], nm.pausas.pregunta);
+      if (r.tipo === 'condicional') pausas[pausas.length - 1] = Math.max(pausas[pausas.length - 1], nm.pausas.condicion);
+      if (i + 1 >= oraciones.length || !oraciones[i + 1].glosas.length) return;
+      const sig = oraciones[i + 1];
+      const corte = m.corte;
+      const inicio = i === 0 || [...'.;!?'].some((c) => metas[i - 1].corte.includes(c));
+      if (m.hablante && [...':¿¡'].some((c) => corte.includes(c))) {             // cita directa
+        sig.posturas = sig.glosas.map(() => `giro_${m.hablante}`);
+        pausas[pausas.length - 1] = Math.max(pausas[pausas.length - 1], nm.pausas.cita);
+      } else if (sig.glosas[0] === 'PERO' && sig.glosas.length > 1) {           // contraste: ", pero ..."
+        r.posturas = r.posturas.map((x) => (x === 'centro' ? 'giro_3D' : x));
+        sig.posturas = sig.posturas.map((x) => (x === 'centro' ? 'giro_3I' : x));
+        pausas[pausas.length - 1] = Math.max(pausas[pausas.length - 1], nm.pausas.contraste);
+      } else if (m.tema && inicio && corte.includes(',')) {                       // tema, comentario
+        r.expresiones = r.glosas.map(() => 'cejas_arriba');
+        r.cabeza = r.glosas.map(() => 'inclinar_adelante');
+        pausas[pausas.length - 1] = Math.max(pausas[pausas.length - 1], nm.pausas.tema);
+      }
+    });
   }
 
   /** Parte una oración en el texto de antes de [inicio, fin) y el de después (v77). */
@@ -1040,10 +1167,14 @@ export class CerebroLocal {
   analizar(texto) {
     const memoria = { lugar: new Map(), recientes: [] };   // v68: las personas quedan en su lugar de una oración a otra
     const oraciones = [];
+    const metas = [];
     for (const o of this.#compuestas(this.#oraciones(quitarSignosRaros(texto)))) {
       let r = this.#analizarOracion(o, memoria);
+      let meta = o._meta;
+      delete o._meta;
       if (o.causa) {                                      // v77, Regla 2: EFECTO POR_QUE CAUSA, en una sola oración
         const previa = oraciones.pop();
+        meta = { ...metas.pop(), corte: meta.corte };
         const marca = previa.glosa_lsc.slice(previa.glosas.join(' ').length);
         const glosas = [...previa.glosas, 'POR_QUE', ...r.glosas];
         r = {
@@ -1051,17 +1182,27 @@ export class CerebroLocal {
           tipo: previa.tipo,
           glosas,
           expresiones: [...previa.expresiones, 'pregunta_wh', ...r.expresiones],
+          posturas: [...previa.posturas, 'centro', ...r.posturas],
+          miradas: [...previa.miradas, 'camara', ...r.miradas],
+          cabeza: [...previa.cabeza, null, ...r.cabeza],
+          pausas_ms: [...previa.pausas_ms, this.nm.pausas.por_que, ...r.pausas_ms],   // v78
           con_sena: [...previa.con_sena, true, ...r.con_sena],
           omitidas: [...previa.omitidas, 'porque', ...r.omitidas],
           glosa_lsc: glosas.join(' ') + marca,
         };
       }
       oraciones.push(r);
+      metas.push(meta);
     }
+    this.#noManualesEntre(oraciones, metas);              // v78
     return {
       oraciones,
       glosas: oraciones.flatMap((o) => o.glosas),
       expresiones: oraciones.flatMap((o) => o.expresiones),
+      posturas: oraciones.flatMap((o) => o.posturas),
+      miradas: oraciones.flatMap((o) => o.miradas),
+      cabeza: oraciones.flatMap((o) => o.cabeza),
+      pausas_ms: oraciones.flatMap((o) => o.pausas_ms),
       glosa_lsc: oraciones.map((o) => o.glosa_lsc).join(' // '),
     };
   }
@@ -1138,7 +1279,15 @@ export class CerebroLocal {
     analisis.glosas.forEach((glosa, k) => {
       const parcial = this.animar([glosa]);
       const expresion = analisis.expresiones[k];
-      for (const paso of parcial.secuencia) secuencia.push(expresion ? { ...paso, expresion } : paso);
+      const ultimo = parcial.secuencia.length - 1;
+      parcial.secuencia.forEach((paso, j) => secuencia.push({
+        ...paso,
+        ...(expresion ? { expresion } : {}),
+        postura: analisis.posturas[k] ?? 'centro',           // v78: canales no manuales
+        mirada: analisis.miradas[k] ?? 'camara',
+        cabeza: analisis.cabeza[k] ?? null,
+        pausaMs: j === ultimo ? (analisis.pausas_ms[k] ?? 0) : 0,   // la pausa va al final de la glosa
+      }));
       noEncontradas.push(...parcial.noEncontradas);
     });
     const total = secuencia.reduce((t, p) => t + (p.duracion || 0), 0);

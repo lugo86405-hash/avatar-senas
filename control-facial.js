@@ -70,6 +70,8 @@ export const BLENDSHAPES = {
 export const GESTOS_CABEZA = {
   asentir: { eje: [1, 0, 0], amplitud: 0.16, frecuencia: 1.7 },
   negar: { eje: [0, 1, 0], amplitud: 0.2, frecuencia: 1.9 },
+  // v78: asentimiento gramatical (SÍ, VERDAD, CLARO), más suave y rápido que la expresión "asentir".
+  asentir_suave: { eje: [1, 0, 0], amplitud: 0.10, frecuencia: 2.2 },
 };
 
 /**
@@ -124,6 +126,39 @@ export const EXPRESIONES = {
   pronombre_der: { rostro: { labios_fruncidos: 0.5, mirada_der: 0.8 } },
   asentir: { rostro: { sonrisa: 0.4 }, cabeza: 'asentir' },
   negar: { rostro: { cejas_abajo: 0.5 }, cabeza: 'negar' },
+  // v78 · Morfemas de grado: la cara dice "muy" y "poco" sobre la seña.
+  intensidad_alta: { rostro: { cejas_abajo: 0.45, ojos_entrecerrados: 0.35, mejillas_infladas: 0.25 } }, // MUY GRANDE, MUY LEJOS
+  intensidad_baja: { rostro: { labios_fruncidos: 0.4, ojos_entrecerrados: 0.25, cejas_centro_arriba: 0.2 } }, // POCO, CERCA, PEQUEÑO
+  esfuerzo: { rostro: { cejas_abajo: 0.55, boca_apretada: 0.45, ojos_entrecerrados: 0.4 } },          // DIFÍCIL, PESADO
+};
+
+/**
+ * v78 · Marcadores no manuales con valor gramatical, en radianes y sobre los ejes del avatar
+ * (X = adelante/atrás, Y = giro, Z = ladeo). Se suman a la postura de la expresión: si las dos
+ * empujan hacia el mismo lado gana la mayor, para no doblar la inclinación.
+ *
+ * Adam (Rocketbox) no tiene huesos de ojos: la mirada usa los shape keys mirada_izq/der más
+ * un pequeño giro de la cabeza. 3D es la derecha del avatar (−X), así que girar hacia 3D es
+ * un ángulo negativo sobre Y.
+ */
+export const NO_MANUALES = {
+  postura: {
+    centro: {},
+    giro_3D: { giro: -0.24 },            // cambio de rol o primer término del contraste
+    giro_3I: { giro: 0.24 },
+    inclinar_atras: { columna: -0.08 },  // pasado
+    inclinar_adelante: { columna: 0.09 }, // futuro
+  },
+  mirada: {
+    camara: {},
+    locus_3D: { morph: 'mirada_der', peso: 0.75, cabezaGiro: -0.10 },
+    locus_3I: { morph: 'mirada_izq', peso: 0.75, cabezaGiro: 0.10 },
+  },
+  cabeza: {
+    asentir: { gesto: 'asentir_suave' },
+    ladeo_duda: { ladeo: -0.14, cabeza: -0.05 },   // hacia el mismo hombro que la expresión "duda"
+    inclinar_adelante: { cabeza: 0.12 },           // tema (topicalización)
+  },
 };
 
 const VELOCIDAD_ROSTRO = 14; // Con 14, llega al 95 % del gesto en unos 0,2 s.
@@ -139,8 +174,18 @@ const MIRADAS = { cada: [3, 7], dura: [0.6, 1.4], intensidad: 0.35 };
 // La inclinación del tronco se reparte entre las tres vértebras para que se curve.
 const REPARTO_POSTURA = [
   ['columna', 'columna0', [1, 0, 0], 0.3], ['columna', 'columna1', [1, 0, 0], 0.35], ['columna', 'columna2', [1, 0, 0], 0.35],
+  // v78: el giro del tronco también se reparte, para que el pecho rote y no solo la cintura.
+  ['giro', 'columna0', [0, 1, 0], 0.3], ['giro', 'columna1', [0, 1, 0], 0.35], ['giro', 'columna2', [0, 1, 0], 0.35],
   ['cuello', 'cuello', [1, 0, 0], 1], ['cabeza', 'cabeza', [1, 0, 0], 1], ['ladeo', 'cabeza', [0, 0, 1], 1],
+  ['cabezaGiro', 'cabeza', [0, 1, 0], 1],
 ];
+const PARTES_POSTURA = ['columna', 'giro', 'cuello', 'cabeza', 'ladeo', 'cabezaGiro'];
+
+/** Suma la postura de la expresión y la no manual sin doblar lo que empuja al mismo lado. */
+function combinar(a, b) {
+  if (a === 0 || b === 0 || Math.sign(a) !== Math.sign(b)) return a + b;
+  return Math.sign(a) * Math.max(Math.abs(a), Math.abs(b));
+}
 const UMBRAL = 0.001; // Por debajo de este valor se considera que ya llegó.
 
 /* ==========================================================================
@@ -154,8 +199,12 @@ export class ControlFacial {
   #rotacionBase = new THREE.Quaternion();
   #cabezaModificada = false;
   #huesosPostura = {}; // columna0..2, cuello, cabeza
-  #postura = { columna: { actual: 0, objetivo: 0 }, cuello: { actual: 0, objetivo: 0 },
-    cabeza: { actual: 0, objetivo: 0 }, ladeo: { actual: 0, objetivo: 0 } };
+  #postura = Object.fromEntries(PARTES_POSTURA.map((parte) => [parte, { actual: 0, objetivo: 0 }]));
+  #posturaExpresion = {}; // v78: radianes que pide la expresión, por parte
+  #gestoExpresion = null;
+  #rostroExpresion = {};
+  /** v78: canales no manuales activos. */
+  noManual = { postura: 'centro', mirada: 'camara', cabeza: null };
   #basesPostura = new Map(); // hueso → rotación del clip, para deshacer después de dibujar
   #qPostura = new THREE.Quaternion();
   #qHueso = new THREE.Quaternion();
@@ -226,11 +275,59 @@ export class ControlFacial {
     }
     this.expresion = clave;
 
-    const { rostro, cabeza, postura = {} } = EXPRESIONES[clave];
-    for (const [parte, valor] of Object.entries(this.#postura)) valor.objetivo = (postura[parte] ?? 0) * GRADOS;
+    const { rostro, cabeza = null, postura = {} } = EXPRESIONES[clave];
+    this.#posturaExpresion = Object.fromEntries(Object.entries(postura).map(([parte, grados]) => [parte, grados * GRADOS]));
+    this.#rostroExpresion = rostro;
+    this.#gestoExpresion = cabeza;
+    this.#aplicarObjetivos();
+  }
+
+  /** Alias retrocompatible de setExpresion (v78): solo la cara, con los canales no manuales en reposo. */
+  aplicarExpresion(nombre) {
+    this.aplicarNoManual({ expresion: nombre });
+  }
+
+  /**
+   * v78 · Expresión y marcadores no manuales de una seña: postura del torso, mirada y cabeza.
+   * Como setExpresion, solo fija objetivos; el movimiento se interpola en afterMixer().
+   *
+   * @param {object} [canales]
+   * @param {string|null} [canales.expresion] Clave de EXPRESIONES (null = neutral).
+   * @param {string} [canales.postura] centro, giro_3D, giro_3I, inclinar_atras, inclinar_adelante.
+   * @param {string} [canales.mirada] camara, locus_3D, locus_3I.
+   * @param {string|null} [canales.cabeza] null, asentir, ladeo_duda, inclinar_adelante.
+   */
+  aplicarNoManual({ expresion = null, postura = 'centro', mirada = 'camara', cabeza = null } = {}) {
+    const valido = (tabla, valor, porDefecto) => {
+      if (valor === null || valor === undefined) return porDefecto;
+      if (Object.hasOwn(NO_MANUALES[tabla], valor)) return valor;
+      console.warn(`[ControlFacial] Valor no manual desconocido: ${tabla} = "${valor}".`);
+      return porDefecto;
+    };
+    this.noManual = {
+      postura: valido('postura', postura, 'centro'),
+      mirada: valido('mirada', mirada, 'camara'),
+      cabeza: valido('cabeza', cabeza, null),
+    };
+    this.setExpresion(expresion ?? 'neutral');
+  }
+
+  /** Une expresión y canales no manuales en los objetivos de morphs, postura y gestos. */
+  #aplicarObjetivos() {
+    const { postura, mirada, cabeza } = this.noManual;
+    const extra = { ...NO_MANUALES.postura[postura] };
+    const ojos = NO_MANUALES.mirada[mirada] ?? {};
+    const cab = cabeza ? NO_MANUALES.cabeza[cabeza] ?? {} : {};
+    for (const [parte, valor] of Object.entries({ cabezaGiro: ojos.cabezaGiro, ladeo: cab.ladeo, cabeza: cab.cabeza })) {
+      if (valor) extra[parte] = combinar(extra[parte] ?? 0, valor);
+    }
+    for (const [parte, valor] of Object.entries(this.#postura)) {
+      valor.objetivo = combinar(this.#posturaExpresion[parte] ?? 0, extra[parte] ?? 0);
+    }
 
     for (const morph of this.#morphs.values()) morph.objetivo = 0;
-
+    const rostro = { ...this.#rostroExpresion };
+    if (ojos.morph) rostro[ojos.morph] = Math.max(rostro[ojos.morph] ?? 0, ojos.peso);
     for (const [logico, intensidad] of Object.entries(rostro)) {
       for (const [nombreMorph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
         const morph = this.#morphs.get(nombreMorph);
@@ -238,8 +335,9 @@ export class ControlFacial {
       }
     }
 
+    const gestos = new Set([this.#gestoExpresion, cab.gesto].filter(Boolean));
     for (const [nombreGesto, gesto] of this.#gestos) {
-      const activo = nombreGesto === cabeza;
+      const activo = gestos.has(nombreGesto);
       // Si el gesto arranca desde cero, también empieza su ciclo desde cero.
       if (activo && gesto.amplitud < UMBRAL) gesto.fase = 0;
       gesto.objetivo = activo ? gesto.amplitudMaxima : 0;
@@ -258,6 +356,11 @@ export class ControlFacial {
   /** v64: el secuenciador avisa si el avatar espera señas (miradas de reojo) o seña. */
   setEnEspera(valor) {
     this.#enEspera = Boolean(valor);
+    // v78: en ESPERA el cuerpo vuelve al centro, la mirada a la cámara y la cabeza a su sitio.
+    if (this.#enEspera && (this.noManual.postura !== 'centro' || this.noManual.mirada !== 'camara' || this.noManual.cabeza)) {
+      this.noManual = { postura: 'centro', mirada: 'camara', cabeza: null };
+      this.#aplicarObjetivos();
+    }
   }
 
   /** Parpadeo y miradas: se escriben encima del rostro, sin tocar sus objetivos. */

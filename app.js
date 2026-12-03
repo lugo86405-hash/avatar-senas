@@ -15,13 +15,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ControlFacial } from './control-facial.js?v=64';
+import { ControlFacial } from './control-facial.js?v=78';
 // ?v= obliga al navegador a descargar la versión nueva tras un cambio.
-import { SecuenciadorSenas } from './secuenciador-senas.js?v=76';
+import { SecuenciadorSenas } from './secuenciador-senas.js?v=78';
 import { setEstilo } from './estilo-anime.js?v=51';
 import { TransicionNatural } from './transicion-natural.js?v=51';
 import { InterpreteVivo } from './interprete-vivo.js?v=55';
-import { CerebroLocal } from './cerebro-local.js?v=77';
+import { CerebroLocal } from './cerebro-local.js?v=78';
 import { Validacion, ESTADOS, FALLAS } from './validacion.js?v=65';
 
 /* ==========================================================================
@@ -715,6 +715,10 @@ function reproducirRespuestaJava(sequencer, datos, entrada) {
     archivo: paso.archivo,
     duracion: paso.duracion,
     expresion: paso.expresion,
+    postura: paso.postura,       // v78: marcadores no manuales del cerebro
+    mirada: paso.mirada,
+    cabeza: paso.cabeza,
+    pausaMs: paso.pausaMs,
     palabraOrigen: paso.palabraOrigen,
   })));
 }

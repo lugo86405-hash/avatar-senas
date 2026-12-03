@@ -108,8 +108,9 @@ export class SecuenciadorSenas extends EventTarget {
   /** Segundos de señas que faltan por mostrar, contando lo que queda de la actual. */
   get pendienteSegundos() {
     if (!this.#cola) return 0;
-    let total = Math.max(0, this.#dur(this.#cola[this.#indice]) - this.#tiempo);
-    for (let i = this.#indice + 1; i < this.#cola.length; i++) total += this.#dur(this.#cola[i]);
+    const actual = this.#cola[this.#indice];
+    let total = Math.max(0, this.#dur(actual) + this.#pausa(actual) - this.#tiempo);
+    for (let i = this.#indice + 1; i < this.#cola.length; i++) total += this.#dur(this.#cola[i]) + this.#pausa(this.#cola[i]);
     return total;
   }
 
@@ -284,7 +285,9 @@ export class SecuenciadorSenas extends EventTarget {
     const siguiente = this.#cola[this.#indice + 1];
 
     const fade = siguiente ? this.#fade(sena, siguiente) : this.#fadeIdle(sena);
-    if (this.#tiempo < this.#dur(sena) - fade) return;
+    // v78: con pausa, el clip se queda en su última pose (clampWhenFinished) y la cara y el
+    // cuerpo sostienen los marcadores no manuales antes de pasar a la siguiente seña.
+    if (this.#tiempo < this.#dur(sena) - fade + this.#pausa(sena)) return;
 
     if (siguiente) {
       this.#iniciarSena(this.#indice + 1);
@@ -318,9 +321,13 @@ export class SecuenciadorSenas extends EventTarget {
       indice = 1;
     }
 
-    // Rostro y manos reciben la orden en el mismo cuadro.
-    this.#facial.setExpresion(sena.expresion);
+    // Rostro, cuerpo y manos reciben la orden en el mismo cuadro.
     this.#facial.setEnEspera?.(false);
+    if (this.#facial.aplicarNoManual) {                    // v78: postura, mirada y cabeza
+      this.#facial.aplicarNoManual({ expresion: sena.expresion, postura: sena.postura, mirada: sena.mirada, cabeza: sena.cabeza });
+    } else {
+      this.#facial.setExpresion(sena.expresion);
+    }
 
     this.dispatchEvent(new CustomEvent('sena', {
       detail: {
@@ -328,6 +335,10 @@ export class SecuenciadorSenas extends EventTarget {
         indice,
         total: this.#cola.length,
         expresion: this.#facial.expresion,
+        postura: sena.postura,
+        mirada: sena.mirada,
+        cabeza: sena.cabeza,
+        pausaMs: sena.pausaMs,
         duracion: sena.dur,
         palabraOrigen: sena.palabraOrigen,
         lote: sena.lote ?? null,
@@ -349,6 +360,11 @@ export class SecuenciadorSenas extends EventTarget {
   /** Transición entre una seña y el reposo, con el mismo límite por seña corta. */
   #fadeIdle(sena) {
     return Math.min(this.#config.transicionIdle, this.#dur(sena) * 0.4);
+  }
+
+  /** v78: segundos que se sostiene la última pose al terminar la seña (pausa prosódica). */
+  #pausa(sena) {
+    return sena.pausaMs > 0 ? sena.pausaMs / 1000 / this.#velocidad : 0;
   }
 
   /** Duración real de una seña: la fijada al empezar, o la que tendría a la velocidad actual. */
@@ -373,7 +389,8 @@ export class SecuenciadorSenas extends EventTarget {
   }
 
   #volverAIdle(fade) {
-    this.#facial.setExpresion('neutral');
+    if (this.#facial.aplicarNoManual) this.#facial.aplicarNoManual({});   // v78: centro, cámara, sin gesto
+    else this.#facial.setExpresion('neutral');
     this.#facial.setEnEspera?.(true);
 
     const { clipEspera, clipIdle } = this.#config;
@@ -413,7 +430,7 @@ export class SecuenciadorSenas extends EventTarget {
         continue;
       }
 
-      const { duracion, expresion, palabraOrigen, lote } = entrada;
+      const { duracion, expresion, palabraOrigen, lote, postura, mirada, cabeza, pausaMs } = entrada;
       const archivo = typeof entrada.archivo === 'string' && entrada.archivo.trim() ? entrada.archivo.trim() : null;
       validas.push({
         glosa,
@@ -423,6 +440,11 @@ export class SecuenciadorSenas extends EventTarget {
         clave: archivo ?? glosa,
         duracion: Number.isFinite(duracion) && duracion > 0 ? duracion : null,
         expresion: expresion ?? 'neutral',
+        // v78: marcadores no manuales (vienen del cerebro; sin ellos, reposo)
+        postura: postura ?? 'centro',
+        mirada: mirada ?? 'camara',
+        cabeza: cabeza ?? null,
+        pausaMs: Number.isFinite(pausaMs) && pausaMs > 0 ? Math.min(pausaMs, 2000) : 0,
         palabraOrigen: palabraOrigen ?? null,
         lote: lote ?? null,
       });
