@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ControlFacial } from './control-facial.js?v=78';
+import { ControlFacial } from './control-facial.js?v=79';
 // ?v= obliga al navegador a descargar la versión nueva tras un cambio.
 import { SecuenciadorSenas } from './secuenciador-senas.js?v=78';
 import { setEstilo } from './estilo-anime.js?v=51';
@@ -64,7 +64,7 @@ if (MODO_OVERLAY) document.body.classList.add('modo-overlay');
 
 const CONFIG = {
   avatar: AVATAR,
-  modelUrl: `${AVATARES[AVATAR].modelo}?v=51b`, // ?v= obliga a descargar el modelo nuevo.
+  modelUrl: `${AVATARES[AVATAR].modelo}?v=79`, // ?v= obliga a descargar el modelo nuevo.
   animaciones: AVATARES[AVATAR].animaciones,
 
   // v65: el fondo del escenario sigue al tema de la página (ver TEMAS).

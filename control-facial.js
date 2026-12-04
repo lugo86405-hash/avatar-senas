@@ -10,6 +10,15 @@
  *
  * Si cambias de avatar, normalmente basta con editar BLENDSHAPES. El resto del
  * proyecto, incluido el servicio de NLP, no se entera del cambio.
+ *
+ * v79 · Rig híbrido ARKit. Si el modelo trae los 52 blendshapes estándar de Apple
+ * ARKit (Adam desde scripts/generar_arkit_adam.py), el rostro pasa al modo
+ * ARKIT_HYBRID: cada expresión tiene su receta en RECETAS_ARKIT, los morphs entran
+ * con una envolvente escalonada (la parte de arriba de la cara antes que la de
+ * abajo) y el parpadeo es el de ARKit. Los huesos solo se usan para la cabeza, el
+ * cuello y el tronco, sumados encima del clip; nunca para la cara, así que no hay
+ * doble deformación ni choque con los clips (que solo animan huesos del cuerpo).
+ * Un .glb sin ARKit sigue con el modo LEGACY de siempre (BLENDSHAPES).
  */
 
 import * as THREE from 'three';
@@ -69,7 +78,7 @@ export const BLENDSHAPES = {
  */
 export const GESTOS_CABEZA = {
   asentir: { eje: [1, 0, 0], amplitud: 0.16, frecuencia: 1.7 },
-  negar: { eje: [0, 1, 0], amplitud: 0.2, frecuencia: 1.9 },
+  negar: { eje: [0, 1, 0], amplitud: 0.2, frecuencia: 1.9, amortiguacion: 0.7 }, // v79: cada vaivén un poco menor
   // v78: asentimiento gramatical (SÍ, VERDAD, CLARO), más suave y rápido que la expresión "asentir".
   asentir_suave: { eje: [1, 0, 0], amplitud: 0.10, frecuencia: 2.2 },
 };
@@ -131,6 +140,125 @@ export const EXPRESIONES = {
   intensidad_baja: { rostro: { labios_fruncidos: 0.4, ojos_entrecerrados: 0.25, cejas_centro_arriba: 0.2 } }, // POCO, CERCA, PEQUEÑO
   esfuerzo: { rostro: { cejas_abajo: 0.55, boca_apretada: 0.45, ojos_entrecerrados: 0.4 } },          // DIFÍCIL, PESADO
 };
+
+/* ==========================================================================
+   v79 · Modo ARKIT_HYBRID
+   ========================================================================== */
+
+/** Los 52 blendshapes estándar de Apple ARKit, en el orden de Apple. */
+export const ARKIT_52 = [
+  'browInnerUp', 'browDownLeft', 'browDownRight', 'browOuterUpLeft', 'browOuterUpRight',
+  'eyeBlinkLeft', 'eyeBlinkRight', 'eyeLookDownLeft', 'eyeLookDownRight', 'eyeLookInLeft', 'eyeLookInRight',
+  'eyeLookOutLeft', 'eyeLookOutRight', 'eyeLookUpLeft', 'eyeLookUpRight', 'eyeSquintLeft', 'eyeSquintRight',
+  'eyeWideLeft', 'eyeWideRight', 'cheekPuff', 'cheekSquintLeft', 'cheekSquintRight', 'noseSneerLeft', 'noseSneerRight',
+  'jawForward', 'jawLeft', 'jawRight', 'jawOpen', 'mouthClose', 'mouthFunnel', 'mouthPucker', 'mouthLeft', 'mouthRight',
+  'mouthSmileLeft', 'mouthSmileRight', 'mouthFrownLeft', 'mouthFrownRight', 'mouthDimpleLeft', 'mouthDimpleRight',
+  'mouthStretchLeft', 'mouthStretchRight', 'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper',
+  'mouthPressLeft', 'mouthPressRight', 'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthUpperUpLeft',
+  'mouthUpperUpRight', 'tongueOut',
+];
+/** Con estos presentes se considera que el modelo es un rig híbrido ARKit. */
+const ARKIT_MINIMO = ['browInnerUp', 'eyeBlinkLeft', 'eyeBlinkRight', 'jawOpen', 'mouthSmileLeft', 'mouthSmileRight'];
+
+/**
+ * Equivalencia de los 35 shape keys del proyecto en ARKit. Es la misma fórmula con que
+ * rb_expr.py los creó a partir de las claves de Rocketbox, así que una expresión sin receta
+ * propia se ve en ARKit igual que antes. "izq"/"der" = Left/Right (lados del avatar).
+ */
+export const PROYECTO_A_ARKIT = {
+  ceja_int_izq: { browInnerUp: 0.6 }, ceja_int_der: { browInnerUp: 0.6 },
+  ceja_ext_izq: { browOuterUpLeft: 1 }, ceja_ext_der: { browOuterUpRight: 1 },
+  ceja_baja_izq: { browDownLeft: 1 }, ceja_baja_der: { browDownRight: 1 },
+  ceno: { browDownLeft: 0.6, browDownRight: 0.6 },
+  parpado_izq_cerrado: { eyeBlinkLeft: 1 }, parpado_der_cerrado: { eyeBlinkRight: 1 },
+  ojo_abierto_izq: { eyeWideLeft: 1 }, ojo_abierto_der: { eyeWideRight: 1 },
+  ojo_entrecerrado_izq: { eyeSquintLeft: 1, eyeBlinkLeft: 0.25 }, ojo_entrecerrado_der: { eyeSquintRight: 1, eyeBlinkRight: 0.25 },
+  nariz_arrugada: { noseSneerLeft: 1, noseSneerRight: 1 },
+  mejilla_inflada_izq: { cheekPuff: 0.8 }, mejilla_inflada_der: { cheekPuff: 0.8 },
+  mejillas_hundidas: { mouthPucker: 0.3 },
+  mandibula_abierta: { jawOpen: 1 },
+  sonrisa_izq: { mouthSmileLeft: 1, cheekSquintLeft: 0.5 }, sonrisa_der: { mouthSmileRight: 1, cheekSquintRight: 0.5 },
+  boca_triste_izq: { mouthFrownLeft: 1 }, boca_triste_der: { mouthFrownRight: 1 },
+  labios_fruncidos: { mouthPucker: 1 },
+  labios_o: { mouthFunnel: 1, jawOpen: 0.2 },
+  labios_apretados: { mouthPressLeft: 1, mouthPressRight: 1, mouthRollLower: 0.3 },
+  labio_sup_arriba: { mouthUpperUpLeft: 1, mouthUpperUpRight: 1 },
+  labio_inf_abajo: { mouthLowerDownLeft: 1, mouthLowerDownRight: 1 },
+  boca_izq: { mouthLeft: 1 }, boca_der: { mouthRight: 1 },
+  labios_estirados: { mouthStretchLeft: 1, mouthStretchRight: 1 },
+  lengua_fuera: { tongueOut: 1, jawOpen: 0.7 },
+  mirada_izq: { eyeLookOutLeft: 1, eyeLookInRight: 1 }, mirada_der: { eyeLookInLeft: 1, eyeLookOutRight: 1 },
+  mirada_arriba: { eyeLookUpLeft: 1, eyeLookUpRight: 1 }, mirada_abajo: { eyeLookDownLeft: 1, eyeLookDownRight: 1 },
+};
+
+/** Mezcla recetas: escala la base y encima pone (no suma) los valores propios. */
+function receta(base = {}, propios = {}, escala = 1) {
+  const r = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, v * escala]));
+  return { ...r, ...propios };
+}
+const _SONRISA = { mouthSmileLeft: 0.75, mouthSmileRight: 0.68, cheekSquintLeft: 0.55, cheekSquintRight: 0.5,
+  eyeSquintLeft: 0.3, eyeSquintRight: 0.28, jawOpen: 0.12 };
+const _PREGUNTA_WH = { browDownLeft: 0.65, browDownRight: 0.65, browInnerUp: 0.25, eyeSquintLeft: 0.35,
+  eyeSquintRight: 0.35, mouthFunnel: 0.22 };
+
+/**
+ * Recetas ARKit (pesos 0–1) de las expresiones que emiten procesador_lsc.py y cerebro-local.js
+ * (v77 + v78). Las expresiones de EXPRESIONES que no están aquí se traducen solas desde su
+ * receta antigua con PROYECTO_A_ARKIT. La postura y los gestos de cabeza siguen saliendo de
+ * EXPRESIONES en los dos modos.
+ */
+export const RECETAS_ARKIT = {
+  neutral: {},
+  sonrisa: _SONRISA,                                    // sonrisa Duchenne: boca, mejillas y ojos
+  pregunta_si_no: { browInnerUp: 0.8, browOuterUpLeft: 0.7, browOuterUpRight: 0.7, eyeWideLeft: 0.45,
+    eyeWideRight: 0.45, jawForward: 0.2 },
+  pregunta_abierta: _PREGUNTA_WH,
+  pregunta_wh: _PREGUNTA_WH,
+  pregunta_que: receta(_PREGUNTA_WH, { mouthPucker: 0.45, jawOpen: 0.18 }),
+  pregunta_cuando: receta(_PREGUNTA_WH, { mouthFunnel: 0.4, jawOpen: 0.25 }),
+  pregunta_cuanto: receta(_PREGUNTA_WH, { mouthPressLeft: 0.45, mouthPressRight: 0.45, eyeSquintLeft: 0.45,
+    eyeSquintRight: 0.45 }),
+  pregunta_amable: receta(_SONRISA, { browInnerUp: 0.45, eyeWideLeft: 0.2, eyeWideRight: 0.2 }, 0.65),
+  negar: { browDownLeft: 0.6, browDownRight: 0.6, mouthFrownLeft: 0.45, mouthFrownRight: 0.45, mouthPressLeft: 0.5,
+    mouthPressRight: 0.5, noseSneerLeft: 0.2, noseSneerRight: 0.2 },        // + oscilación amortiguada de la cabeza
+  tristeza: { browInnerUp: 0.75, browDownLeft: 0.3, browDownRight: 0.3, mouthFrownLeft: 0.65, mouthFrownRight: 0.6,
+    mouthRollLower: 0.3, eyeSquintLeft: 0.25, eyeSquintRight: 0.25 },
+  enojo: { browDownLeft: 0.85, browDownRight: 0.8, eyeSquintLeft: 0.5, eyeSquintRight: 0.48, noseSneerLeft: 0.45,
+    noseSneerRight: 0.4, mouthPressLeft: 0.6, mouthPressRight: 0.55, jawForward: 0.25 },
+  sorpresa: { browInnerUp: 0.85, browOuterUpLeft: 0.85, browOuterUpRight: 0.85, eyeWideLeft: 0.8, eyeWideRight: 0.8,
+    jawOpen: 0.55, mouthFunnel: 0.3 },
+  duda: { browDownLeft: 0.45, browOuterUpRight: 0.4, eyeSquintLeft: 0.3, eyeSquintRight: 0.25, mouthPucker: 0.35,
+    mouthLeft: 0.25 },
+  asco: { noseSneerLeft: 0.8, noseSneerRight: 0.75, browDownLeft: 0.55, browDownRight: 0.55, mouthUpperUpLeft: 0.6,
+    mouthUpperUpRight: 0.55, mouthFrownLeft: 0.45, mouthFrownRight: 0.45, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 },
+  cejas_arriba: { browInnerUp: 0.75, browOuterUpLeft: 0.65, browOuterUpRight: 0.65, eyeWideLeft: 0.3,
+    eyeWideRight: 0.3 },                                                     // condicionales y topicalización
+  // v78 · morfemas faciales de grado
+  intensidad_alta: { browDownLeft: 0.55, browDownRight: 0.55, eyeSquintLeft: 0.5, eyeSquintRight: 0.5, cheekPuff: 0.45,
+    jawOpen: 0.35 },                                                         // muy, mucho
+  intensidad_baja: { mouthPucker: 0.6, eyeSquintLeft: 0.4, eyeSquintRight: 0.4, browInnerUp: 0.25 }, // poco, cerca
+  esfuerzo: { browDownLeft: 0.75, browDownRight: 0.75, eyeSquintLeft: 0.65, eyeSquintRight: 0.65, mouthPressLeft: 0.7,
+    mouthPressRight: 0.7, mouthStretchLeft: 0.35, mouthStretchRight: 0.35 }, // difícil, pesado
+};
+
+/**
+ * Envolvente escalonada (Lead & Decay), en segundos. Las cejas y los párpados se adelantan
+ * (lead); mejillas, nariz, mandíbula y labios entran después; al volver a cero todo decae
+ * más despacio para que no haya cortes entre señas.
+ */
+const ENVOLVENTE = {
+  superior: { retraso: 0, dura: 0.1, curva: 'easeOutCubic' },
+  inferior: { retraso: 0.08, dura: 0.16, curva: 'easeInOutQuad' },
+  regreso: { retraso: 0, dura: 0.28, curva: 'easeOutExpo' },
+};
+const CURVAS = {
+  easeOutCubic: (t) => 1 - (1 - t) ** 3,
+  easeInOutQuad: (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2),
+  easeOutExpo: (t) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t)),
+};
+const ZONA_SUPERIOR = /^(brow|eye)/; // el resto (cheek, nose, jaw, mouth, tongue) es la zona inferior
+/** Parpadeo ARKit: cada 3,2–4,8 s; cierra en 65 ms y abre en 140 ms; no con los ojos muy abiertos. */
+const PARPADEO_ARKIT = { cada: [3.2, 4.8], cierra: 0.065, abre: 0.14, inhibeConEyeWide: 0.4 };
 
 /**
  * v78 · Marcadores no manuales con valor gramatical, en radianes y sobre los ejes del avatar
@@ -214,6 +342,16 @@ export class ControlFacial {
   #parpadeo = { proximo: 2, inicio: -1, veces: 0 };
   #mirada = { proximo: 4, hasta: 0, morph: null };
   #parpadosTocados = false;
+  // v79 · modo ARKIT_HYBRID
+  #arkit = []; // nombres ARKit presentes en el modelo
+  #recetasTraducidas = new Map(); // expresión sin receta propia → pesos ARKit traducidos
+  #manual = new Map(); // probarBlendshape(): nombre → valor fijo
+  #ojosVida = {}; // mirada de reojo → [[morph, factor]]
+  #parpadeoArkit = { proximo: 2, inicio: -1 };
+  /** Huesos faciales que tuviera el esqueleto: se listan pero nunca se escriben. */
+  huesosFaciales = [];
+  /** v79: 'ARKIT_HYBRID' si el modelo trae los blendshapes de ARKit; si no, 'LEGACY'. */
+  modo = 'LEGACY';
 
   // Objetos reutilizados: evitan crear basura en cada cuadro de animación.
   #ejeMundo = new THREE.Vector3();
@@ -231,15 +369,25 @@ export class ControlFacial {
    * @param {THREE.Object3D} opciones.modelo Raíz del avatar.
    * @param {object} [opciones.huesos] Huesos para la postura: columna0, columna1, columna2, cuello.
    */
-  constructor({ mallas, cabeza = null, modelo, huesos = {} }) {
+  constructor({ mallas = [], cabeza = null, modelo, huesos = {} }) {
     this.modelo = modelo;
     this.#cabeza = cabeza;
     this.#huesosPostura = { ...huesos, cabeza };
 
+    // v79: además de las mallas recibidas, se recorre el modelo y se toman todas las que
+    // tienen morph targets (pueden ser varias compartiendo los mismos nombres).
+    const todas = new Set(mallas);
+    modelo?.traverse?.((nodo) => {
+      if (nodo.isMesh && nodo.morphTargetDictionary && nodo.morphTargetInfluences) todas.add(nodo);
+      if (nodo.isBone && /(eyebrow|eyeblink|jaw|lip|cheek|nose|tongue|caninus|masseter|mouth)/i.test(nodo.name)) {
+        this.huesosFaciales.push(nodo.name);
+      }
+    });
+
     // Un modelo con varios materiales llega dividido en varias mallas. Cada
     // morph se registra en todas, porque si una parte no recibe el valor, la
     // cara se abre por las uniones entre materiales.
-    for (const malla of mallas) {
+    for (const malla of todas) {
       for (const [nombre, indice] of Object.entries(malla.morphTargetDictionary)) {
         if (!this.#morphs.has(nombre)) {
           this.#morphs.set(nombre, { actual: 0, objetivo: 0, destinos: [] });
@@ -248,18 +396,37 @@ export class ControlFacial {
       }
     }
 
-    for (const [nombre, { eje, amplitud, frecuencia }] of Object.entries(GESTOS_CABEZA)) {
+    for (const [nombre, { eje, amplitud, frecuencia, amortiguacion = 0 }] of Object.entries(GESTOS_CABEZA)) {
       this.#gestos.set(nombre, {
         eje: new THREE.Vector3(...eje).normalize(),
         amplitudMaxima: amplitud,
         frecuencia,
+        amortiguacion,
         amplitud: 0,
         objetivo: 0,
         fase: 0,
       });
     }
 
+    // v79: rig híbrido si están los blendshapes ARKit básicos.
+    if (ARKIT_MINIMO.every((nombre) => this.#morphs.has(nombre))) {
+      this.modo = 'ARKIT_HYBRID';
+      this.#arkit = ARKIT_52.filter((nombre) => this.#morphs.has(nombre));
+      for (const nombre of this.#arkit) Object.assign(this.#morphs.get(nombre), { desde: 0, inicio: 0, env: null, escrito: 0 });
+    }
+    // Miradas de reojo de la espera, en los morphs de cada modo.
+    for (const mirada of ['mirada_izq', 'mirada_der', 'mirada_abajo']) {
+      const pares = this.modo === 'ARKIT_HYBRID'
+        ? Object.entries(PROYECTO_A_ARKIT[mirada]) : [[mirada, 1]];
+      const presentes = pares.filter(([nombre]) => this.#morphs.has(nombre));
+      if (presentes.length) this.#ojosVida[mirada] = presentes;
+    }
+    console.info(`[ControlFacial] Modo ${this.modo}: ${todas.size} malla(s), ${this.#morphs.size} morphs` +
+      (this.modo === 'ARKIT_HYBRID' ? `, ${this.#arkit.length}/52 ARKit` : '') +
+      `, huesos faciales: ${this.huesosFaciales.length} (no se escriben).`);
+
     this.#avisarBlendshapesFaltantes();
+    this.#instalarAyudas();
   }
 
   /**
@@ -325,13 +492,22 @@ export class ControlFacial {
       valor.objetivo = combinar(this.#posturaExpresion[parte] ?? 0, extra[parte] ?? 0);
     }
 
-    for (const morph of this.#morphs.values()) morph.objetivo = 0;
-    const rostro = { ...this.#rostroExpresion };
-    if (ojos.morph) rostro[ojos.morph] = Math.max(rostro[ojos.morph] ?? 0, ojos.peso);
-    for (const [logico, intensidad] of Object.entries(rostro)) {
-      for (const [nombreMorph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
-        const morph = this.#morphs.get(nombreMorph);
-        if (morph) morph.objetivo = Math.min(1, morph.objetivo + peso * intensidad);
+    if (this.modo === 'ARKIT_HYBRID') {
+      // v79: receta ARKit de la expresión; la mirada del canal no manual se suma con los eyeLook*.
+      const pesos = { ...this.recetaArkit(this.expresion) };
+      for (const [nombre, peso] of Object.entries(PROYECTO_A_ARKIT[ojos.morph] ?? {})) {
+        pesos[nombre] = Math.max(pesos[nombre] ?? 0, peso * ojos.peso);
+      }
+      for (const nombre of this.#arkit) this.#fijarObjetivoArkit(nombre, Math.min(1, Math.max(0, pesos[nombre] ?? 0)));
+    } else {
+      for (const morph of this.#morphs.values()) morph.objetivo = 0;
+      const rostro = { ...this.#rostroExpresion };
+      if (ojos.morph) rostro[ojos.morph] = Math.max(rostro[ojos.morph] ?? 0, ojos.peso);
+      for (const [logico, intensidad] of Object.entries(rostro)) {
+        for (const [nombreMorph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
+          const morph = this.#morphs.get(nombreMorph);
+          if (morph) morph.objetivo = Math.min(1, morph.objetivo + peso * intensidad);
+        }
       }
     }
 
@@ -347,8 +523,13 @@ export class ControlFacial {
   /** @param {number} delta Segundos desde el cuadro anterior. */
   afterMixer(delta) {
     this.#reloj += delta;
-    this.#actualizarRostro(delta);
-    this.#actualizarVida();
+    if (this.modo === 'ARKIT_HYBRID') {
+      this.#actualizarRostroArkit(delta);
+    } else {
+      this.#actualizarRostro(delta);
+      this.#actualizarVida();
+      this.#aplicarManual();
+    }
     this.#actualizarPostura(delta);
     this.#actualizarCabeza(delta);
   }
@@ -508,13 +689,220 @@ export class ControlFacial {
       // Los huesos tienen ejes locales arbitrarios. Se parte del eje del avatar
       // y se traduce al espacio del hueso para que asentir siempre sea asentir.
       this.#ejeMundo.copy(gesto.eje).applyQuaternion(this.#qModelo).applyQuaternion(this.#qCabeza);
-      const angulo = gesto.amplitud * Math.sin(2 * Math.PI * gesto.frecuencia * gesto.fase);
+      let angulo = gesto.amplitud * Math.sin(2 * Math.PI * gesto.frecuencia * gesto.fase);
+      // v79: en ARKIT_HYBRID el "no" se amortigua (cada vaivén menor), como una cabeza real.
+      if (this.modo === 'ARKIT_HYBRID' && gesto.amortiguacion) angulo *= Math.exp(-gesto.amortiguacion * gesto.fase);
       this.#qGesto.setFromAxisAngle(this.#ejeMundo.normalize(), angulo);
       this.#cabeza.quaternion.multiply(this.#qGesto);
     }
   }
 
+  /* ----- v79 · ARKIT_HYBRID ---------------------------------------------- */
+
+  /**
+   * Pesos ARKit de una expresión: su receta de RECETAS_ARKIT o, si no tiene, la traducción
+   * de su receta antigua (EXPRESIONES → BLENDSHAPES → PROYECTO_A_ARKIT).
+   */
+  recetaArkit(nombre) {
+    if (Object.hasOwn(RECETAS_ARKIT, nombre)) return RECETAS_ARKIT[nombre];
+    if (!this.#recetasTraducidas.has(nombre)) {
+      const pesos = {};
+      for (const [logico, intensidad] of Object.entries(EXPRESIONES[nombre]?.rostro ?? {})) {
+        for (const [morph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
+          for (const [arkit, factor] of Object.entries(PROYECTO_A_ARKIT[morph] ?? {})) {
+            pesos[arkit] = Math.min(1, (pesos[arkit] ?? 0) + factor * peso * intensidad);
+          }
+        }
+      }
+      this.#recetasTraducidas.set(nombre, pesos);
+    }
+    return this.#recetasTraducidas.get(nombre);
+  }
+
+  /** Nuevo objetivo de un morph ARKit con su envolvente (adelanto arriba, retraso abajo, regreso lento). */
+  #fijarObjetivoArkit(nombre, objetivo) {
+    const morph = this.#morphs.get(nombre);
+    if (morph.objetivo === objetivo) return;
+    let env;
+    if (objetivo === 0) env = ENVOLVENTE.regreso;
+    else env = ZONA_SUPERIOR.test(nombre) ? ENVOLVENTE.superior : ENVOLVENTE.inferior;
+    Object.assign(morph, { desde: morph.actual, objetivo, inicio: this.#reloj, env });
+  }
+
+  /** Avanza las envolventes, el parpadeo y las miradas, y escribe los 52 morphs en una sola pasada. */
+  #actualizarRostroArkit(delta) {
+    const t = this.#reloj;
+    for (const nombre of this.#arkit) {
+      const morph = this.#morphs.get(nombre);
+      if (!morph.env) continue;
+      const { retraso, dura, curva } = morph.env;
+      const k = (t - morph.inicio - retraso) / dura;
+      if (k <= 0) continue;
+      if (k >= 1) {
+        morph.actual = morph.objetivo;
+        morph.env = null;
+      } else {
+        morph.actual = morph.desde + (morph.objetivo - morph.desde) * CURVAS[curva](k);
+      }
+    }
+
+    const azar = ([a, b]) => a + Math.random() * (b - a);
+    const encima = new Map(); // morph → valor de la capa de vida (se toma el mayor)
+    const subir = (nombre, valor) => {
+      if (valor > (encima.get(nombre) ?? 0)) encima.set(nombre, valor);
+    };
+
+    // Parpadeo: sube en 65 ms y baja en 140 ms. Con los ojos muy abiertos se pospone.
+    const p = this.#parpadeoArkit;
+    if (p.inicio < 0 && t >= p.proximo) {
+      const abiertos = Math.max(this.#morphs.get('eyeWideLeft')?.actual ?? 0, this.#morphs.get('eyeWideRight')?.actual ?? 0);
+      if (abiertos > PARPADEO_ARKIT.inhibeConEyeWide) p.proximo = t + 0.4;
+      else p.inicio = t;
+    }
+    if (p.inicio >= 0) {
+      const e = t - p.inicio;
+      const { cierra, abre } = PARPADEO_ARKIT;
+      let cierre = 0;
+      if (e < cierra) cierre = CURVAS.easeInOutQuad(e / cierra);
+      else if (e < cierra + abre) cierre = 1 - CURVAS.easeInOutQuad((e - cierra) / abre);
+      else {
+        p.inicio = -1;
+        p.proximo = t + azar(PARPADEO_ARKIT.cada);
+      }
+      subir('eyeBlinkLeft', cierre);
+      subir('eyeBlinkRight', cierre);
+    }
+
+    // Miradas de reojo mientras espera, con cara neutral (mismas reglas que en LEGACY).
+    const m = this.#mirada;
+    let mirar = null;
+    if (this.#enEspera && this.expresion === 'neutral') {
+      if (t >= m.proximo) {
+        const opciones = Object.keys(this.#ojosVida);
+        m.morph = opciones[Math.floor(Math.random() * opciones.length)] ?? null;
+        m.hasta = t + azar(MIRADAS.dura);
+        m.proximo = m.hasta + azar(MIRADAS.cada);
+      }
+      if (t < m.hasta && m.morph) mirar = m.morph;
+    } else {
+      m.hasta = 0;
+    }
+    const suave = 1 - Math.exp(-8 * delta);
+    for (const [mirada, pares] of Object.entries(this.#ojosVida)) {
+      for (const [nombre, factor] of pares) {
+        const morph = this.#morphs.get(nombre);
+        const objetivo = mirada === mirar ? MIRADAS.intensidad * factor : 0;
+        morph.vida = THREE.MathUtils.lerp(morph.vida ?? 0, objetivo, suave);
+        if (morph.vida < UMBRAL) morph.vida = 0;
+        subir(nombre, morph.vida);
+      }
+    }
+
+    // Escritura única: rostro, capa de vida y pruebas manuales de la consola.
+    for (const nombre of this.#arkit) {
+      const morph = this.#morphs.get(nombre);
+      let valor = Math.max(morph.actual, encima.get(nombre) ?? 0);
+      if (this.#manual.has(nombre)) valor = this.#manual.get(nombre);
+      if (valor === morph.escrito) continue;
+      morph.escrito = valor;
+      for (const [malla, indice] of morph.destinos) malla.morphTargetInfluences[indice] = valor;
+    }
+    for (const [nombre, valor] of this.#manual) {           // morphs que no son ARKit (los 35 del proyecto)
+      if (this.#arkit.includes(nombre)) continue;
+      for (const [malla, indice] of this.#morphs.get(nombre).destinos) malla.morphTargetInfluences[indice] = valor;
+    }
+  }
+
+  /** LEGACY: las pruebas de la consola se escriben encima de todo. */
+  #aplicarManual() {
+    for (const [nombre, valor] of this.#manual) {
+      for (const [malla, indice] of this.#morphs.get(nombre).destinos) malla.morphTargetInfluences[indice] = valor;
+    }
+  }
+
+  /* ----- v79 · Ayudas de calibración para la consola (F12) ----------------- */
+
+  /**
+   * Fija un blendshape a mano encima de todo, para calibrar.
+   *   probarBlendshape()                 lista los morphs y su valor actual
+   *   probarBlendshape('jawOpen', 0.6)   lo deja fijo en 0,6
+   *   probarBlendshape('jawOpen')        dice su valor
+   *   probarBlendshape('jawOpen', null)  lo suelta; probarBlendshape(null) suelta todos
+   */
+  probarBlendshape(nombre, valor) {
+    if (nombre === undefined) {
+      const tabla = Object.fromEntries([...this.#morphs].map(([n, m]) => [n, {
+        arkit: this.#arkit.includes(n), actual: +(m.actual ?? 0).toFixed(3), manual: this.#manual.get(n) ?? '' }]));
+      console.table(tabla);
+      return Object.keys(tabla);
+    }
+    if (nombre === null) {
+      const sueltos = [...this.#manual.keys()];
+      this.#manual.clear();
+      for (const n of sueltos) this.#soltar(n);
+      return sueltos;
+    }
+    if (!this.#morphs.has(nombre)) {
+      console.warn(`[ControlFacial] No existe el blendshape "${nombre}". Usa probarBlendshape() para ver la lista.`);
+      return undefined;
+    }
+    if (valor === undefined) return this.#manual.get(nombre) ?? this.#morphs.get(nombre).actual;
+    if (valor === null) {
+      this.#manual.delete(nombre);
+      this.#soltar(nombre);
+      return null;
+    }
+    const v = Math.min(1, Math.max(0, Number(valor) || 0));
+    this.#manual.set(nombre, v);
+    return v;
+  }
+
+  /** Devuelve el morph a lo que dice el rostro después de una prueba manual. */
+  #soltar(nombre) {
+    const morph = this.#morphs.get(nombre);
+    if (!morph) return;
+    morph.escrito = -1; // obliga a reescribirlo en la próxima pasada ARKIT
+    for (const [malla, indice] of morph.destinos) malla.morphTargetInfluences[indice] = morph.actual ?? 0;
+  }
+
+  /**
+   * Pone una expresión (y, si se quiere, canales no manuales) y muestra sus pesos.
+   *   probarExpresion()                                  lista las expresiones
+   *   probarExpresion('pregunta_si_no')
+   *   probarExpresion('negar', { mirada: 'locus_3D', postura: 'giro_3D' })
+   */
+  probarExpresion(nombre, canales = {}) {
+    if (nombre === undefined) {
+      const tabla = Object.fromEntries(Object.keys(EXPRESIONES).map((n) => [n, {
+        receta: this.modo !== 'ARKIT_HYBRID' ? 'legacy' : Object.hasOwn(RECETAS_ARKIT, n) ? 'ARKit' : 'traducida',
+        cabeza: EXPRESIONES[n].cabeza ?? '', postura: EXPRESIONES[n].postura ? JSON.stringify(EXPRESIONES[n].postura) : '' }]));
+      console.table(tabla);
+      return Object.keys(tabla);
+    }
+    if (!Object.hasOwn(EXPRESIONES, nombre)) {
+      console.warn(`[ControlFacial] No existe la expresión "${nombre}". Usa probarExpresion() para ver la lista.`);
+      return undefined;
+    }
+    this.probarBlendshape(null);
+    this.aplicarNoManual({ ...canales, expresion: nombre });
+    const pesos = this.modo === 'ARKIT_HYBRID' ? this.recetaArkit(nombre) : EXPRESIONES[nombre].rostro;
+    console.table(Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, { peso: +v.toFixed(3) }])));
+    return pesos;
+  }
+
+  #instalarAyudas() {
+    if (typeof window === 'undefined') return;
+    window.controlFacial = this;
+    window.probarBlendshape = (nombre, valor) => this.probarBlendshape(nombre, valor);
+    window.probarExpresion = (nombre, canales) => this.probarExpresion(nombre, canales);
+  }
+
   #avisarBlendshapesFaltantes() {
+    if (this.modo === 'ARKIT_HYBRID') {
+      const faltan = ARKIT_52.filter((nombre) => !this.#morphs.has(nombre));
+      if (faltan.length > 0) console.warn('[ControlFacial] Faltan blendshapes ARKit:', faltan);
+      return;
+    }
     const faltantes = Object.values(BLENDSHAPES)
       .flatMap((pesos) => Object.keys(pesos))
       .filter((nombre) => !this.#morphs.has(nombre));
