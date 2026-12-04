@@ -17,11 +17,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ControlFacial } from './control-facial.js?v=81';
 // ?v= obliga al navegador a descargar la versión nueva tras un cambio.
-import { SecuenciadorSenas } from './secuenciador-senas.js?v=78';
+import { SecuenciadorSenas } from './secuenciador-senas.js?v=82';
 import { setEstilo } from './estilo-anime.js?v=51';
 import { TransicionNatural } from './transicion-natural.js?v=51';
 import { InterpreteVivo } from './interprete-vivo.js?v=55';
-import { CerebroLocal } from './cerebro-local.js?v=78';
+import { CerebroLocal } from './cerebro-local.js?v=82';
 import { Validacion, ESTADOS, FALLAS } from './validacion.js?v=65';
 
 /* ==========================================================================

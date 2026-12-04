@@ -797,6 +797,8 @@ export class CerebroLocal {
         glosa = (sig === null || (this.esVerbo(sig) && !sustantivo)) ? 'EL' : null;
       } else if (b === 'sí') {
         glosa = 'SI';
+      } else if (b === 'té') {
+        glosa = 'TE_BEBIDA';                            // v82: "té" (bebida); "te" sin tilde es pronombre
       } else if (b === 'sé' || (b === 'se' && i > 0 && ['no', 'yo', 'lo', 'ya'].includes(bajas[i - 1]))) {
         glosa = 'SABER';                                 // "no sé", "yo sé", "lo sé" (con o sin tilde)
       } else if (b === 'si') {
