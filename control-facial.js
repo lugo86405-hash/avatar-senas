@@ -24,11 +24,13 @@
 import * as THREE from 'three';
 
 /**
- * v80 · Intensidad global del rostro ARKit. Todos los pesos de las recetas se multiplican
- * por este valor (y por la "escala" propia de la receta, si tiene): objetivo =
- * Math.min(1, peso × INTENSIDAD_GLOBAL × escala). Súbelo o bájalo para toda la cara a la vez.
+ * Intensidad global del rostro ARKit. Todos los pesos de las recetas se multiplican por este
+ * valor (y por la "escala" propia de la receta, si tiene): objetivo =
+ * Math.min(1, peso × INTENSIDAD_GLOBAL × escala), sin pasar el tope anatómico de LIMITES_ARKIT.
+ * Súbelo o bájalo para toda la cara a la vez.
+ * v81: 1.10 (antes 0.85). En LSC la cara es gramática y debe leerse en plano medio.
  */
-export const INTENSIDAD_GLOBAL = 0.85;
+export const INTENSIDAD_GLOBAL = 1.1;
 
 /* ==========================================================================
    Configuración
@@ -106,8 +108,8 @@ export const EXPRESIONES = {
   cejas_arriba: { rostro: { cejas_arriba: 1, ojos_abiertos: 0.4 } },
   ceno: { rostro: { cejas_abajo: 1, ojos_enojo: 0.5 } },
   boca_abierta: { rostro: { boca_abierta: 0.8 } },
-  sorpresa: { rostro: { cejas_arriba: 1, ojos_abiertos: 0.9, boca_fruncida: 0.9 }, postura: { columna: -4, cabeza: -4 } },
-  tristeza: { rostro: { cejas_centro_arriba: 1, ojos_tristes: 0.8, boca_triste: 0.9 }, postura: { cuello: 3, cabeza: 7 } },
+  sorpresa: { rostro: { cejas_arriba: 1, ojos_abiertos: 0.9, boca_fruncida: 0.9 }, postura: { columna: -6, cabeza: -6 } }, // v81: antes −4/−4
+  tristeza: { rostro: { cejas_centro_arriba: 1, ojos_tristes: 0.8, boca_triste: 0.9 }, postura: { cuello: 3, cabeza: 10 } }, // v81: cabeza antes 7
   ruego: { rostro: { cejas_centro_arriba: 0.8, ojos_entrecerrados: 0.6, boca_apretada: 0.3, sonrisa: 0.15 }, postura: { columna: 3, ladeo: 5 } }, // petición (POR_FAVOR, PERMISO); v59 según el video
   enojo: { rostro: { cejas_abajo: 1, ojos_enojo: 1, boca_apretada: 0.9 }, postura: { columna: 2, cabeza: 3 } },
   duda: { rostro: { ceja_izq_arriba: 1, boca_lado: 1 }, postura: { ladeo: -5 } },
@@ -115,8 +117,8 @@ export const EXPRESIONES = {
   risa: { rostro: { ojos_felices: 1, sonrisa_abierta: 1, cejas_arriba: 0.3 }, postura: { cabeza: -4 } },
   asco: { rostro: { nariz_arrugada: 1, cejas_abajo: 0.6, labio_sup_arriba: 0.5 }, postura: { columna: -3, cabeza: -2 } },
   // Rasgos no manuales frecuentes en lengua de señas.
-  pregunta_si_no: { rostro: { cejas_arriba: 1, ojos_abiertos: 0.5 }, postura: { columna: 5, cuello: 3, cabeza: 3 } },   // cejas arriba
-  pregunta_abierta: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.3 }, postura: { columna: 3, ladeo: 4 } }, // ceño
+  pregunta_si_no: { rostro: { cejas_arriba: 1, ojos_abiertos: 0.5 }, postura: { columna: 7, cuello: 3, cabeza: 5 } },   // cejas arriba; v81: antes 5/3/3
+  pregunta_abierta: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.3 }, postura: { columna: 3, ladeo: 7 } }, // ceño; v81: ladeo antes 4
   mejillas_infladas: { rostro: { mejillas_infladas: 1 } },
   mejillas_hundidas: { rostro: { mejillas_hundidas: 1 } },
   labios_fruncidos: { rostro: { labios_fruncidos: 1 } },
@@ -124,7 +126,7 @@ export const EXPRESIONES = {
   // v58 · Rostro del intérprete real (video "Vocabulario Básico 2", Fundesor).
   // El ceño de pregunta_abierta acompaña toda la pregunta; sobre la seña
   // interrogativa misma la boca también se mueve:
-  pregunta_wh: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.3, boca_triste: 1, boca_apretada: 0.35 }, postura: { columna: 3 } }, // ¿dónde?, ¿cómo?, ¿por qué?, ¿quién?: comisuras abajo
+  pregunta_wh: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.3, boca_triste: 1, boca_apretada: 0.35 }, postura: { columna: 3, ladeo: 7 } }, // v81: + ladeo 7 · ¿dónde?, ¿cómo?, ¿por qué?, ¿quién?: comisuras abajo
   pregunta_que: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.5, labio_sup_arriba: 0.6, labios_estirados: 0.4, boca_abierta: 0.15 }, postura: { columna: 3 } }, // ¿qué?: labio arriba, dientes
   pregunta_cuando: { rostro: { ceno: 1, cejas_abajo: 0.4, ojos_entrecerrados: 0.2, labios_fruncidos: 0.8, boca_fruncida: 0.3 }, postura: { columna: 3 } }, // ¿cuándo?: labios en trompa
   pregunta_cuanto: { rostro: { ceno: 1, cejas_abajo: 0.5, ojos_entrecerrados: 0.7, boca_apretada: 0.5, boca_triste: 0.35 }, postura: { columna: 3 } }, // ¿cuánto?, ¿cuál?: ojos entrecerrados
@@ -204,68 +206,72 @@ export const PROYECTO_A_ARKIT = {
  * receta antigua con PROYECTO_A_ARKIT. La postura y los gestos de cabeza siguen saliendo de
  * EXPRESIONES en los dos modos.
  *
- * v80 · Valores ya calibrados con LIMITES_ARKIT y la asimetría (derecha = 90 % de la izquierda);
- * calibrarReceta() los vuelve a revisar al usarlos, así que un valor fuera de rango se corrige solo.
- * Al morph llega min(1, peso × INTENSIDAD_GLOBAL × escala). Cada receta puede llevar su propia
- * "escala" (1 si no la tiene), por ejemplo: sorpresa: { ..., escala: 1.1 }.
+ * v81 · Pesos para lectura comunicativa en plano medio (la cara es gramática en LSC).
+ * calibrarReceta() los revisa al usarlos (topes de LIMITES_ARKIT y asimetría si un par viene igual).
+ * Al morph llega min(1, peso × INTENSIDAD_GLOBAL × escala), sin pasar el tope anatómico. Cada receta
+ * puede llevar su propia "escala" (1 si no la tiene), por ejemplo: sorpresa: { ..., escala: 1.1 }.
  */
+const _WH = { browDownLeft: 0.88, browDownRight: 0.84, browInnerUp: 0.2, eyeSquintLeft: 0.5, eyeSquintRight: 0.48,
+  mouthFrownLeft: 0.4, mouthFrownRight: 0.38, mouthFunnel: 0.3 };
+const _SONRISA = { mouthSmileLeft: 0.9, mouthSmileRight: 0.84, cheekSquintLeft: 0.7, cheekSquintRight: 0.65,
+  eyeSquintLeft: 0.42, eyeSquintRight: 0.4, jawOpen: 0.18 };
+
 export const RECETAS_ARKIT = {
   neutral: {},
-  sonrisa: { mouthSmileLeft: 0.75, mouthSmileRight: 0.675, cheekSquintLeft: 0.55, cheekSquintRight: 0.495,
-    eyeSquintLeft: 0.389, eyeSquintRight: 0.35, jawOpen: 0.12 }, // sonrisa Duchenne: boca, mejillas y ojos
-  pregunta_si_no: { browInnerUp: 0.8, browOuterUpLeft: 0.7, browOuterUpRight: 0.63, eyeWideLeft: 0.45,
-    eyeWideRight: 0.405, jawForward: 0.2 },
-  pregunta_abierta: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
-    eyeSquintRight: 0.35, mouthFunnel: 0.22 },
-  pregunta_wh: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
-    eyeSquintRight: 0.35, mouthFunnel: 0.22 },
-  pregunta_que: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
-    eyeSquintRight: 0.35, mouthFunnel: 0.22, mouthPucker: 0.45, jawOpen: 0.18 }, // pregunta_wh + mouthPucker, jawOpen
-  pregunta_cuando: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
-    eyeSquintRight: 0.35, mouthFunnel: 0.4, jawOpen: 0.25 }, // pregunta_wh + mouthFunnel, jawOpen
-  pregunta_cuanto: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.45,
-    eyeSquintRight: 0.405, mouthFunnel: 0.22, mouthPressLeft: 0.45, mouthPressRight: 0.405 }, // pregunta_wh + mouthPress, eyeSquint
-  pregunta_amable: { mouthSmileLeft: 0.488, mouthSmileRight: 0.439, cheekSquintLeft: 0.358,
-    cheekSquintRight: 0.322, eyeSquintLeft: 0.389, eyeSquintRight: 0.35, jawOpen: 0.078, browInnerUp: 0.45,
-    eyeWideLeft: 0.2, eyeWideRight: 0.18 }, // sonrisa al 65 % + cejas
-  negar: { browDownLeft: 0.6, browDownRight: 0.54, mouthFrownLeft: 0.45, mouthFrownRight: 0.405,
-    mouthPressLeft: 0.5, mouthPressRight: 0.45, noseSneerLeft: 0.2, noseSneerRight: 0.18 }, // + oscilación amortiguada de la cabeza
-  tristeza: { browInnerUp: 0.75, browDownLeft: 0.3, browDownRight: 0.27, mouthFrownLeft: 0.65,
-    mouthFrownRight: 0.585, mouthRollLower: 0.35, eyeSquintLeft: 0.389, eyeSquintRight: 0.35 },
-  enojo: { browDownLeft: 0.65, browDownRight: 0.585, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
-    noseSneerLeft: 0.45, noseSneerRight: 0.405, mouthPressLeft: 0.6, mouthPressRight: 0.54,
-    jawForward: 0.25 },
-  sorpresa: { browInnerUp: 0.85, browOuterUpLeft: 0.85, browOuterUpRight: 0.765, eyeWideLeft: 0.8,
-    eyeWideRight: 0.72, jawOpen: 0.4, mouthFunnel: 0.3 },
-  duda: { browDownLeft: 0.45, browOuterUpRight: 0.4, eyeSquintLeft: 0.389, eyeSquintRight: 0.35,
-    mouthPucker: 0.35, mouthLeft: 0.25 },
-  asco: { noseSneerLeft: 0.45, noseSneerRight: 0.405, browDownLeft: 0.55, browDownRight: 0.495,
-    mouthUpperUpLeft: 0.6, mouthUpperUpRight: 0.54, mouthFrownLeft: 0.45, mouthFrownRight: 0.405,
-    eyeSquintLeft: 0.5, eyeSquintRight: 0.45 },
-  cejas_arriba: { browInnerUp: 0.75, browOuterUpLeft: 0.65, browOuterUpRight: 0.585, eyeWideLeft: 0.3,
-    eyeWideRight: 0.27 }, // condicionales y topicalización
+  sonrisa: _SONRISA,                       // sonrisa Duchenne: boca, mejillas y ojos
+  alegre: _SONRISA,                        // FELIZ CUMPLEAÑOS
+  contento: _SONRISA,                      // BIEN
+  pregunta_si_no: { browInnerUp: 0.95, browOuterUpLeft: 0.9, browOuterUpRight: 0.88, eyeWideLeft: 0.6,
+    eyeWideRight: 0.58, jawForward: 0.25 },
+  pregunta_abierta: _WH,
+  pregunta_wh: _WH,                        // ¿dónde?, ¿cómo?, ¿por qué?, ¿quién?: ceño y comisuras abajo
+  pregunta_que: { ..._WH, mouthUpperUpLeft: 0.55, mouthUpperUpRight: 0.5, jawOpen: 0.28 },   // ¿qué?: labio arriba
+  pregunta_cuando: { ..._WH, mouthPucker: 0.65, mouthFunnel: 0.45, jawOpen: 0.3 },           // ¿cuándo?: trompa
+  pregunta_cuanto: { ..._WH, mouthPressLeft: 0.65, mouthPressRight: 0.62, eyeSquintLeft: 0.6,
+    eyeSquintRight: 0.58 },                                                                  // ¿cuánto?, ¿cuál?
+  pregunta_amable: { mouthSmileLeft: 0.72, mouthSmileRight: 0.66, cheekSquintLeft: 0.5, cheekSquintRight: 0.46,
+    browInnerUp: 0.65, browOuterUpLeft: 0.55, browOuterUpRight: 0.52, eyeWideLeft: 0.3, eyeWideRight: 0.28 }, // ¿cómo estás?
+  negar: { browDownLeft: 0.85, browDownRight: 0.82, mouthFrownLeft: 0.65, mouthFrownRight: 0.6, mouthPressLeft: 0.65,
+    mouthPressRight: 0.6, noseSneerLeft: 0.35, noseSneerRight: 0.32 }, // + oscilación amortiguada de la cabeza
+  tristeza: { browInnerUp: 0.9, browDownLeft: 0.35, browDownRight: 0.35, mouthFrownLeft: 0.82, mouthFrownRight: 0.78,
+    mouthRollLower: 0.45, eyeSquintLeft: 0.38, eyeSquintRight: 0.36 },
+  enojo: { browDownLeft: 0.95, browDownRight: 0.9, eyeSquintLeft: 0.65, eyeSquintRight: 0.62, noseSneerLeft: 0.65,
+    noseSneerRight: 0.6, mouthPressLeft: 0.75, mouthPressRight: 0.7, jawOpen: 0.2 },
+  sorpresa: { browInnerUp: 0.95, browOuterUpLeft: 0.95, browOuterUpRight: 0.92, eyeWideLeft: 0.9, eyeWideRight: 0.88,
+    jawOpen: 0.58, mouthFunnel: 0.4 },
+  duda: { browDownLeft: 0.65, browOuterUpRight: 0.65, eyeSquintLeft: 0.45, eyeSquintRight: 0.35, mouthPucker: 0.55,
+    mouthLeft: 0.38 },
+  asco: { noseSneerLeft: 0.85, noseSneerRight: 0.8, browDownLeft: 0.7, browDownRight: 0.68, mouthUpperUpLeft: 0.75,
+    mouthUpperUpRight: 0.7, mouthFrownLeft: 0.6, mouthFrownRight: 0.58, eyeSquintLeft: 0.6, eyeSquintRight: 0.58 },
+  cejas_arriba: { browInnerUp: 0.92, browOuterUpLeft: 0.85, browOuterUpRight: 0.82, eyeWideLeft: 0.42,
+    eyeWideRight: 0.4 },                   // condicionales y topicalización
   // v78 · morfemas faciales de grado
-  intensidad_alta: { browDownLeft: 0.55, browDownRight: 0.495, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
-    cheekPuff: 0.35, jawOpen: 0.35 }, // muy, mucho
-  intensidad_baja: { mouthPucker: 0.6, eyeSquintLeft: 0.4, eyeSquintRight: 0.36, browInnerUp: 0.25 }, // poco, cerca, pequeño
-  esfuerzo: { browDownLeft: 0.65, browDownRight: 0.585, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
-    mouthPressLeft: 0.7, mouthPressRight: 0.63, mouthStretchLeft: 0.35, mouthStretchRight: 0.315 }, // difícil, pesado
+  intensidad_alta: { browDownLeft: 0.75, browDownRight: 0.72, eyeSquintLeft: 0.65, eyeSquintRight: 0.62,
+    cheekPuff: 0.62, jawOpen: 0.42 },      // muy, mucho
+  intensidad_baja: { mouthPucker: 0.8, eyeSquintLeft: 0.55, eyeSquintRight: 0.52, browInnerUp: 0.35 }, // poco, cerca
+  esfuerzo: { browDownLeft: 0.9, browDownRight: 0.86, eyeSquintLeft: 0.75, eyeSquintRight: 0.72, mouthPressLeft: 0.85,
+    mouthPressRight: 0.8, mouthStretchLeft: 0.5, mouthStretchRight: 0.48 }, // difícil, pesado
 };
 
 /**
- * v80 · Calibración de las recetas: topes para los blendshapes que deforman mucho, mínimos para
- * los sutiles que no se notaban, y el lado derecho al 90 % del izquierdo (una cara real no es
- * simétrica). Se aplica a todas las recetas, también a las traducidas, antes de INTENSIDAD_GLOBAL.
- * [mínimo, máximo]; el mínimo solo cuenta si la receta usa ese blendshape.
+ * Calibración de las recetas (v80, revisada en v81). Desde v81 LIMITES_ARKIT solo son topes
+ * anatómicos contra deformaciones que atraviesan la malla, no un recorte de la expresividad:
+ * se aplican a la receta y también al valor final (después de INTENSIDAD_GLOBAL × escala).
+ * [mínimo, máximo].
  */
 export const LIMITES_ARKIT = {
-  jawOpen: [0, 0.4], cheekPuff: [0, 0.35],
-  browDownLeft: [0, 0.65], browDownRight: [0, 0.65],
-  noseSneerLeft: [0, 0.45], noseSneerRight: [0, 0.45],
-  eyeSquintLeft: [0.35, 0.5], eyeSquintRight: [0.35, 0.5],
-  mouthRollLower: [0.35, 0.35], mouthRollUpper: [0.35, 0.35],
+  jawOpen: [0, 0.62], cheekPuff: [0, 0.65],
+  browDownLeft: [0, 0.95], browDownRight: [0, 0.95],
+  browInnerUp: [0, 1], browOuterUpLeft: [0, 1], browOuterUpRight: [0, 1],
+  noseSneerLeft: [0, 0.8], noseSneerRight: [0, 0.8],
+  mouthFrownLeft: [0, 0.95], mouthFrownRight: [0, 0.95],
+  mouthSmileLeft: [0, 0.95], mouthSmileRight: [0, 0.95],
 };
-export const ASIMETRIA = 0.9; // derecha = 90 % de la izquierda
+/**
+ * Si una receta pone los dos lados iguales, el derecho queda al 92 % del izquierdo (una cara real no
+ * es simétrica). Si la receta ya trae los dos lados distintos, se respetan tal cual.
+ */
+export const ASIMETRIA = 0.92;
 
 const _redondear = (v) => Math.round(v * 1000) / 1000;
 const _limitar = (nombre, v) => {
@@ -284,13 +290,7 @@ export function calibrarReceta(receta = {}) {
   for (const izq of Object.keys(pesos)) {
     if (!izq.endsWith('Left')) continue;
     const der = `${izq.slice(0, -4)}Right`;
-    if (!(der in pesos)) continue;
-    pesos[der] = _redondear(pesos[izq] * ASIMETRIA);
-    const [min] = LIMITES_ARKIT[der] ?? [0];
-    if (pesos[der] < min) {                       // la derecha no puede bajar del mínimo
-      pesos[der] = min;
-      pesos[izq] = _limitar(izq, _redondear(min / ASIMETRIA));
-    }
+    if (pesos[der] === pesos[izq]) pesos[der] = _limitar(der, _redondear(pesos[izq] * ASIMETRIA));
   }
   return { pesos, escala };
 }
@@ -301,9 +301,10 @@ export function calibrarReceta(receta = {}) {
  * más despacio para que no haya cortes entre señas.
  */
 const ENVOLVENTE = {
-  superior: { retraso: 0, dura: 0.1, curva: 'easeOutCubic' },
-  inferior: { retraso: 0.08, dura: 0.16, curva: 'easeInOutQuad' },
-  regreso: { retraso: 0, dura: 0.28, curva: 'easeOutExpo' },
+  // v81: más rápida para que una seña corta (0,6 s) alcance el gesto completo (antes 100, 80+160 y 280 ms).
+  superior: { retraso: 0, dura: 0.06, curva: 'easeOutCubic' },
+  inferior: { retraso: 0.03, dura: 0.11, curva: 'easeInOutQuad' },
+  regreso: { retraso: 0, dura: 0.22, curva: 'easeOutExpo' },
 };
 const CURVAS = {
   easeOutCubic: (t) => 1 - (1 - t) ** 3,
@@ -768,10 +769,10 @@ export class ControlFacial {
     return this.#calibrada(nombre).escala;
   }
 
-  /** Lo que de verdad reciben los morphs: min(1, peso × INTENSIDAD_GLOBAL × escala). */
+  /** Lo que de verdad reciben los morphs: min(1, peso × INTENSIDAD_GLOBAL × escala), sin pasar el tope de LIMITES_ARKIT. */
   objetivosArkit(nombre) {
     const { pesos, escala } = this.#calibrada(nombre);
-    return Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, Math.min(1, v * INTENSIDAD_GLOBAL * escala)]));
+    return Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, _limitar(k, Math.min(1, v * INTENSIDAD_GLOBAL * escala))]));
   }
 
   #calibrada(nombre) {
