@@ -23,6 +23,13 @@
 
 import * as THREE from 'three';
 
+/**
+ * v80 · Intensidad global del rostro ARKit. Todos los pesos de las recetas se multiplican
+ * por este valor (y por la "escala" propia de la receta, si tiene): objetivo =
+ * Math.min(1, peso × INTENSIDAD_GLOBAL × escala). Súbelo o bájalo para toda la cara a la vez.
+ */
+export const INTENSIDAD_GLOBAL = 0.85;
+
 /* ==========================================================================
    Configuración
    ========================================================================== */
@@ -191,55 +198,102 @@ export const PROYECTO_A_ARKIT = {
   mirada_arriba: { eyeLookUpLeft: 1, eyeLookUpRight: 1 }, mirada_abajo: { eyeLookDownLeft: 1, eyeLookDownRight: 1 },
 };
 
-/** Mezcla recetas: escala la base y encima pone (no suma) los valores propios. */
-function receta(base = {}, propios = {}, escala = 1) {
-  const r = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, v * escala]));
-  return { ...r, ...propios };
-}
-const _SONRISA = { mouthSmileLeft: 0.75, mouthSmileRight: 0.68, cheekSquintLeft: 0.55, cheekSquintRight: 0.5,
-  eyeSquintLeft: 0.3, eyeSquintRight: 0.28, jawOpen: 0.12 };
-const _PREGUNTA_WH = { browDownLeft: 0.65, browDownRight: 0.65, browInnerUp: 0.25, eyeSquintLeft: 0.35,
-  eyeSquintRight: 0.35, mouthFunnel: 0.22 };
-
 /**
  * Recetas ARKit (pesos 0–1) de las expresiones que emiten procesador_lsc.py y cerebro-local.js
  * (v77 + v78). Las expresiones de EXPRESIONES que no están aquí se traducen solas desde su
  * receta antigua con PROYECTO_A_ARKIT. La postura y los gestos de cabeza siguen saliendo de
  * EXPRESIONES en los dos modos.
+ *
+ * v80 · Valores ya calibrados con LIMITES_ARKIT y la asimetría (derecha = 90 % de la izquierda);
+ * calibrarReceta() los vuelve a revisar al usarlos, así que un valor fuera de rango se corrige solo.
+ * Al morph llega min(1, peso × INTENSIDAD_GLOBAL × escala). Cada receta puede llevar su propia
+ * "escala" (1 si no la tiene), por ejemplo: sorpresa: { ..., escala: 1.1 }.
  */
 export const RECETAS_ARKIT = {
   neutral: {},
-  sonrisa: _SONRISA,                                    // sonrisa Duchenne: boca, mejillas y ojos
-  pregunta_si_no: { browInnerUp: 0.8, browOuterUpLeft: 0.7, browOuterUpRight: 0.7, eyeWideLeft: 0.45,
-    eyeWideRight: 0.45, jawForward: 0.2 },
-  pregunta_abierta: _PREGUNTA_WH,
-  pregunta_wh: _PREGUNTA_WH,
-  pregunta_que: receta(_PREGUNTA_WH, { mouthPucker: 0.45, jawOpen: 0.18 }),
-  pregunta_cuando: receta(_PREGUNTA_WH, { mouthFunnel: 0.4, jawOpen: 0.25 }),
-  pregunta_cuanto: receta(_PREGUNTA_WH, { mouthPressLeft: 0.45, mouthPressRight: 0.45, eyeSquintLeft: 0.45,
-    eyeSquintRight: 0.45 }),
-  pregunta_amable: receta(_SONRISA, { browInnerUp: 0.45, eyeWideLeft: 0.2, eyeWideRight: 0.2 }, 0.65),
-  negar: { browDownLeft: 0.6, browDownRight: 0.6, mouthFrownLeft: 0.45, mouthFrownRight: 0.45, mouthPressLeft: 0.5,
-    mouthPressRight: 0.5, noseSneerLeft: 0.2, noseSneerRight: 0.2 },        // + oscilación amortiguada de la cabeza
-  tristeza: { browInnerUp: 0.75, browDownLeft: 0.3, browDownRight: 0.3, mouthFrownLeft: 0.65, mouthFrownRight: 0.6,
-    mouthRollLower: 0.3, eyeSquintLeft: 0.25, eyeSquintRight: 0.25 },
-  enojo: { browDownLeft: 0.85, browDownRight: 0.8, eyeSquintLeft: 0.5, eyeSquintRight: 0.48, noseSneerLeft: 0.45,
-    noseSneerRight: 0.4, mouthPressLeft: 0.6, mouthPressRight: 0.55, jawForward: 0.25 },
-  sorpresa: { browInnerUp: 0.85, browOuterUpLeft: 0.85, browOuterUpRight: 0.85, eyeWideLeft: 0.8, eyeWideRight: 0.8,
-    jawOpen: 0.55, mouthFunnel: 0.3 },
-  duda: { browDownLeft: 0.45, browOuterUpRight: 0.4, eyeSquintLeft: 0.3, eyeSquintRight: 0.25, mouthPucker: 0.35,
-    mouthLeft: 0.25 },
-  asco: { noseSneerLeft: 0.8, noseSneerRight: 0.75, browDownLeft: 0.55, browDownRight: 0.55, mouthUpperUpLeft: 0.6,
-    mouthUpperUpRight: 0.55, mouthFrownLeft: 0.45, mouthFrownRight: 0.45, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 },
-  cejas_arriba: { browInnerUp: 0.75, browOuterUpLeft: 0.65, browOuterUpRight: 0.65, eyeWideLeft: 0.3,
-    eyeWideRight: 0.3 },                                                     // condicionales y topicalización
+  sonrisa: { mouthSmileLeft: 0.75, mouthSmileRight: 0.675, cheekSquintLeft: 0.55, cheekSquintRight: 0.495,
+    eyeSquintLeft: 0.389, eyeSquintRight: 0.35, jawOpen: 0.12 }, // sonrisa Duchenne: boca, mejillas y ojos
+  pregunta_si_no: { browInnerUp: 0.8, browOuterUpLeft: 0.7, browOuterUpRight: 0.63, eyeWideLeft: 0.45,
+    eyeWideRight: 0.405, jawForward: 0.2 },
+  pregunta_abierta: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
+    eyeSquintRight: 0.35, mouthFunnel: 0.22 },
+  pregunta_wh: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
+    eyeSquintRight: 0.35, mouthFunnel: 0.22 },
+  pregunta_que: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
+    eyeSquintRight: 0.35, mouthFunnel: 0.22, mouthPucker: 0.45, jawOpen: 0.18 }, // pregunta_wh + mouthPucker, jawOpen
+  pregunta_cuando: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.389,
+    eyeSquintRight: 0.35, mouthFunnel: 0.4, jawOpen: 0.25 }, // pregunta_wh + mouthFunnel, jawOpen
+  pregunta_cuanto: { browDownLeft: 0.65, browDownRight: 0.585, browInnerUp: 0.25, eyeSquintLeft: 0.45,
+    eyeSquintRight: 0.405, mouthFunnel: 0.22, mouthPressLeft: 0.45, mouthPressRight: 0.405 }, // pregunta_wh + mouthPress, eyeSquint
+  pregunta_amable: { mouthSmileLeft: 0.488, mouthSmileRight: 0.439, cheekSquintLeft: 0.358,
+    cheekSquintRight: 0.322, eyeSquintLeft: 0.389, eyeSquintRight: 0.35, jawOpen: 0.078, browInnerUp: 0.45,
+    eyeWideLeft: 0.2, eyeWideRight: 0.18 }, // sonrisa al 65 % + cejas
+  negar: { browDownLeft: 0.6, browDownRight: 0.54, mouthFrownLeft: 0.45, mouthFrownRight: 0.405,
+    mouthPressLeft: 0.5, mouthPressRight: 0.45, noseSneerLeft: 0.2, noseSneerRight: 0.18 }, // + oscilación amortiguada de la cabeza
+  tristeza: { browInnerUp: 0.75, browDownLeft: 0.3, browDownRight: 0.27, mouthFrownLeft: 0.65,
+    mouthFrownRight: 0.585, mouthRollLower: 0.35, eyeSquintLeft: 0.389, eyeSquintRight: 0.35 },
+  enojo: { browDownLeft: 0.65, browDownRight: 0.585, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
+    noseSneerLeft: 0.45, noseSneerRight: 0.405, mouthPressLeft: 0.6, mouthPressRight: 0.54,
+    jawForward: 0.25 },
+  sorpresa: { browInnerUp: 0.85, browOuterUpLeft: 0.85, browOuterUpRight: 0.765, eyeWideLeft: 0.8,
+    eyeWideRight: 0.72, jawOpen: 0.4, mouthFunnel: 0.3 },
+  duda: { browDownLeft: 0.45, browOuterUpRight: 0.4, eyeSquintLeft: 0.389, eyeSquintRight: 0.35,
+    mouthPucker: 0.35, mouthLeft: 0.25 },
+  asco: { noseSneerLeft: 0.45, noseSneerRight: 0.405, browDownLeft: 0.55, browDownRight: 0.495,
+    mouthUpperUpLeft: 0.6, mouthUpperUpRight: 0.54, mouthFrownLeft: 0.45, mouthFrownRight: 0.405,
+    eyeSquintLeft: 0.5, eyeSquintRight: 0.45 },
+  cejas_arriba: { browInnerUp: 0.75, browOuterUpLeft: 0.65, browOuterUpRight: 0.585, eyeWideLeft: 0.3,
+    eyeWideRight: 0.27 }, // condicionales y topicalización
   // v78 · morfemas faciales de grado
-  intensidad_alta: { browDownLeft: 0.55, browDownRight: 0.55, eyeSquintLeft: 0.5, eyeSquintRight: 0.5, cheekPuff: 0.45,
-    jawOpen: 0.35 },                                                         // muy, mucho
-  intensidad_baja: { mouthPucker: 0.6, eyeSquintLeft: 0.4, eyeSquintRight: 0.4, browInnerUp: 0.25 }, // poco, cerca
-  esfuerzo: { browDownLeft: 0.75, browDownRight: 0.75, eyeSquintLeft: 0.65, eyeSquintRight: 0.65, mouthPressLeft: 0.7,
-    mouthPressRight: 0.7, mouthStretchLeft: 0.35, mouthStretchRight: 0.35 }, // difícil, pesado
+  intensidad_alta: { browDownLeft: 0.55, browDownRight: 0.495, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
+    cheekPuff: 0.35, jawOpen: 0.35 }, // muy, mucho
+  intensidad_baja: { mouthPucker: 0.6, eyeSquintLeft: 0.4, eyeSquintRight: 0.36, browInnerUp: 0.25 }, // poco, cerca, pequeño
+  esfuerzo: { browDownLeft: 0.65, browDownRight: 0.585, eyeSquintLeft: 0.5, eyeSquintRight: 0.45,
+    mouthPressLeft: 0.7, mouthPressRight: 0.63, mouthStretchLeft: 0.35, mouthStretchRight: 0.315 }, // difícil, pesado
 };
+
+/**
+ * v80 · Calibración de las recetas: topes para los blendshapes que deforman mucho, mínimos para
+ * los sutiles que no se notaban, y el lado derecho al 90 % del izquierdo (una cara real no es
+ * simétrica). Se aplica a todas las recetas, también a las traducidas, antes de INTENSIDAD_GLOBAL.
+ * [mínimo, máximo]; el mínimo solo cuenta si la receta usa ese blendshape.
+ */
+export const LIMITES_ARKIT = {
+  jawOpen: [0, 0.4], cheekPuff: [0, 0.35],
+  browDownLeft: [0, 0.65], browDownRight: [0, 0.65],
+  noseSneerLeft: [0, 0.45], noseSneerRight: [0, 0.45],
+  eyeSquintLeft: [0.35, 0.5], eyeSquintRight: [0.35, 0.5],
+  mouthRollLower: [0.35, 0.35], mouthRollUpper: [0.35, 0.35],
+};
+export const ASIMETRIA = 0.9; // derecha = 90 % de la izquierda
+
+const _redondear = (v) => Math.round(v * 1000) / 1000;
+const _limitar = (nombre, v) => {
+  const [min, max] = LIMITES_ARKIT[nombre] ?? [0, 1];
+  return Math.min(max, Math.max(min, v));
+};
+
+/**
+ * Aplica LIMITES_ARKIT y la asimetría a una receta. Devuelve { pesos, escala }.
+ * Es idempotente: calibrar una receta ya calibrada no la cambia.
+ */
+export function calibrarReceta(receta = {}) {
+  const { escala = 1, ...crudos } = receta;
+  const pesos = {};
+  for (const [nombre, v] of Object.entries(crudos)) if (v > 0) pesos[nombre] = _redondear(_limitar(nombre, Math.min(1, v)));
+  for (const izq of Object.keys(pesos)) {
+    if (!izq.endsWith('Left')) continue;
+    const der = `${izq.slice(0, -4)}Right`;
+    if (!(der in pesos)) continue;
+    pesos[der] = _redondear(pesos[izq] * ASIMETRIA);
+    const [min] = LIMITES_ARKIT[der] ?? [0];
+    if (pesos[der] < min) {                       // la derecha no puede bajar del mínimo
+      pesos[der] = min;
+      pesos[izq] = _limitar(izq, _redondear(min / ASIMETRIA));
+    }
+  }
+  return { pesos, escala };
+}
 
 /**
  * Envolvente escalonada (Lead & Decay), en segundos. Las cejas y los párpados se adelantan
@@ -344,7 +398,7 @@ export class ControlFacial {
   #parpadosTocados = false;
   // v79 · modo ARKIT_HYBRID
   #arkit = []; // nombres ARKit presentes en el modelo
-  #recetasTraducidas = new Map(); // expresión sin receta propia → pesos ARKit traducidos
+  #recetasCalibradas = new Map(); // expresión → { pesos, escala } ya calibrados (v80)
   #manual = new Map(); // probarBlendshape(): nombre → valor fijo
   #ojosVida = {}; // mirada de reojo → [[morph, factor]]
   #parpadeoArkit = { proximo: 2, inicio: -1 };
@@ -494,7 +548,8 @@ export class ControlFacial {
 
     if (this.modo === 'ARKIT_HYBRID') {
       // v79: receta ARKit de la expresión; la mirada del canal no manual se suma con los eyeLook*.
-      const pesos = { ...this.recetaArkit(this.expresion) };
+      // v80: objetivo = min(1, peso × INTENSIDAD_GLOBAL × escala). La mirada no se escala: es dirección.
+      const pesos = this.objetivosArkit(this.expresion);
       for (const [nombre, peso] of Object.entries(PROYECTO_A_ARKIT[ojos.morph] ?? {})) {
         pesos[nombre] = Math.max(pesos[nombre] ?? 0, peso * ojos.peso);
       }
@@ -700,23 +755,41 @@ export class ControlFacial {
   /* ----- v79 · ARKIT_HYBRID ---------------------------------------------- */
 
   /**
-   * Pesos ARKit de una expresión: su receta de RECETAS_ARKIT o, si no tiene, la traducción
-   * de su receta antigua (EXPRESIONES → BLENDSHAPES → PROYECTO_A_ARKIT).
+   * Pesos ARKit calibrados de una expresión (sin INTENSIDAD_GLOBAL): su receta de RECETAS_ARKIT o,
+   * si no tiene, la traducción de su receta antigua (EXPRESIONES → BLENDSHAPES → PROYECTO_A_ARKIT).
+   * Pasan siempre por calibrarReceta() (topes, mínimos y asimetría).
    */
   recetaArkit(nombre) {
-    if (Object.hasOwn(RECETAS_ARKIT, nombre)) return RECETAS_ARKIT[nombre];
-    if (!this.#recetasTraducidas.has(nombre)) {
-      const pesos = {};
-      for (const [logico, intensidad] of Object.entries(EXPRESIONES[nombre]?.rostro ?? {})) {
-        for (const [morph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
-          for (const [arkit, factor] of Object.entries(PROYECTO_A_ARKIT[morph] ?? {})) {
-            pesos[arkit] = Math.min(1, (pesos[arkit] ?? 0) + factor * peso * intensidad);
+    return this.#calibrada(nombre).pesos;
+  }
+
+  /** Multiplicador propio de la receta ("escala", 1 si no tiene). */
+  escalaArkit(nombre) {
+    return this.#calibrada(nombre).escala;
+  }
+
+  /** Lo que de verdad reciben los morphs: min(1, peso × INTENSIDAD_GLOBAL × escala). */
+  objetivosArkit(nombre) {
+    const { pesos, escala } = this.#calibrada(nombre);
+    return Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, Math.min(1, v * INTENSIDAD_GLOBAL * escala)]));
+  }
+
+  #calibrada(nombre) {
+    if (!this.#recetasCalibradas.has(nombre)) {
+      let receta = RECETAS_ARKIT[nombre];
+      if (!Object.hasOwn(RECETAS_ARKIT, nombre)) {
+        receta = {};
+        for (const [logico, intensidad] of Object.entries(EXPRESIONES[nombre]?.rostro ?? {})) {
+          for (const [morph, peso] of Object.entries(BLENDSHAPES[logico] ?? {})) {
+            for (const [arkit, factor] of Object.entries(PROYECTO_A_ARKIT[morph] ?? {})) {
+              receta[arkit] = Math.min(1, (receta[arkit] ?? 0) + factor * peso * intensidad);
+            }
           }
         }
       }
-      this.#recetasTraducidas.set(nombre, pesos);
+      this.#recetasCalibradas.set(nombre, calibrarReceta(receta));
     }
-    return this.#recetasTraducidas.get(nombre);
+    return this.#recetasCalibradas.get(nombre);
   }
 
   /** Nuevo objetivo de un morph ARKit con su envolvente (adelanto arriba, retraso abajo, regreso lento). */
@@ -875,6 +948,7 @@ export class ControlFacial {
     if (nombre === undefined) {
       const tabla = Object.fromEntries(Object.keys(EXPRESIONES).map((n) => [n, {
         receta: this.modo !== 'ARKIT_HYBRID' ? 'legacy' : Object.hasOwn(RECETAS_ARKIT, n) ? 'ARKit' : 'traducida',
+        escala: this.modo === 'ARKIT_HYBRID' ? this.escalaArkit(n) : '',
         cabeza: EXPRESIONES[n].cabeza ?? '', postura: EXPRESIONES[n].postura ? JSON.stringify(EXPRESIONES[n].postura) : '' }]));
       console.table(tabla);
       return Object.keys(tabla);
@@ -886,7 +960,14 @@ export class ControlFacial {
     this.probarBlendshape(null);
     this.aplicarNoManual({ ...canales, expresion: nombre });
     const pesos = this.modo === 'ARKIT_HYBRID' ? this.recetaArkit(nombre) : EXPRESIONES[nombre].rostro;
-    console.table(Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, { peso: +v.toFixed(3) }])));
+    if (this.modo === 'ARKIT_HYBRID') {
+      // v80: peso de la receta y lo que recibe el morph después de INTENSIDAD_GLOBAL × escala.
+      const finales = this.objetivosArkit(nombre);
+      console.info(`[ControlFacial] ${nombre}: INTENSIDAD_GLOBAL ${INTENSIDAD_GLOBAL} × escala ${this.escalaArkit(nombre)}`);
+      console.table(Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, { peso: +v.toFixed(3), final: +finales[k].toFixed(3) }])));
+    } else {
+      console.table(Object.fromEntries(Object.entries(pesos).map(([k, v]) => [k, { peso: +v.toFixed(3) }])));
+    }
     return pesos;
   }
 
