@@ -2,8 +2,8 @@
  * Puente LSC · Service worker (v56; v65 guarda también las fuentes de Google)
  *
  * Hace que la página se pueda instalar como app y abrir sin internet:
- * - Página, estilos, código y cerebro-datos.json: primero la red (así un cambio
- *   se ve enseguida) y, si no hay conexión, la copia guardada.
+ * - Página, estilos, código y cerebro-datos.json: primero la red, sin la caché HTTP del
+ *   navegador (así un cambio se ve enseguida) y, si no hay conexión, la copia guardada.
  * - Three.js (CDN), modelos y clips .glb: primero la copia guardada, porque no
  *   cambian sin cambiar su ?v=. Se guardan la primera vez que se usan.
  * - Whisper, el cerebro y el backend (puertos 8001, 8002, 8080) nunca se guardan.
@@ -56,7 +56,9 @@ async function primeroCache(peticion) {
 
 async function primeroRed(peticion) {
   try {
-    const respuesta = await fetch(peticion);
+    // v83b: 'no-cache' pregunta siempre al servidor si el archivo cambió (respuesta 304 si no). Sin esto el
+    // navegador podía reusar un index.html viejo de su caché HTTP y cargar el código de la versión anterior.
+    const respuesta = await fetch(peticion, { cache: 'no-cache' });
     if (respuesta.ok) (await caches.open(NUCLEO)).put(peticion, respuesta.clone());
     return respuesta;
   } catch (error) {
