@@ -21,7 +21,7 @@ import { SecuenciadorSenas } from './secuenciador-senas.js?v=82';
 import { setEstilo } from './estilo-anime.js?v=51';
 import { TransicionNatural } from './transicion-natural.js?v=51';
 import { InterpreteVivo } from './interprete-vivo.js?v=55';
-import { CerebroLocal } from './cerebro-local.js?v=82';
+import { CerebroLocal } from './cerebro-local.js?v=83';
 import { Validacion, ESTADOS, FALLAS } from './validacion.js?v=65';
 
 /* ==========================================================================

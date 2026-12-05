@@ -217,6 +217,12 @@ export class CerebroLocal {
     this.verbosDeConsumo = new Set(v.verbos_de_consumo ?? []);
     this.trasVenir = new Set(v.tras_venir ?? []);
     this.antesVerbo = new Set(v.antes_verbo ?? []);
+    const v83 = g.v83 ?? {};                               // v83: variantes de Fenascol según el contexto
+    this.v83 = {
+      antesSueno: new Set(v83.antes_sueno ?? []), dulceAdjetivo: new Set(v83.dulce_adjetivo ?? []),
+      quererAmor: new Set(v83.querer_amor ?? []), pronombresContar: new Set(v83.pronombres_contar ?? []),
+      cliticosContar: v83.cliticos_contar ?? [],
+    };
     const nm = g.v78 ?? {};                                // v78: marcadores no manuales
     this.nm = {
       comunicacion: new Set(nm.comunicacion ?? []), pasado: new Set(nm.pasado ?? []), futuro: new Set(nm.futuro ?? []),
@@ -339,6 +345,29 @@ export class CerebroLocal {
       }
     }
     return null;
+  }
+
+  /** La forma del libro de Fenascol que corresponde según las palabras de al lado (v83). */
+  #variante(glosa, n, i, bajas, normas, items) {
+    const V = this.v83;
+    const previa = i > 0 ? normas[i - 1] : null;
+    const siguiente = i + 1 < normas.length ? normas[i + 1] : null;
+    if (glosa === 'SOÑAR' && n === 'SUEÑO' && previa !== null && V.antesSueno.has(previa)) return 'SUEÑO';
+    if (glosa === 'DULCES' && previa !== null && V.dulceAdjetivo.has(previa)) return 'DULCE';
+    if (glosa === 'VIEJO' && items.length && (this.personas.has(items.at(-1).glosa) || SUJETOS.has(items.at(-1).glosa))) {
+      return 'ANCIANO';                                  // VIEJO (PERSONA) es la seña de ANCIANO
+    }
+    if (glosa === 'QUERER' && i > 0 && bajas[i - 1] === 'te' && (siguiente === null || V.quererAmor.has(siguiente))) {
+      return 'AMOR';                                     // QUERER (AMOR): los puños cruzados sobre el pecho
+    }
+    if (glosa === 'ENCONTRAR' && (siguiente === 'CON' || previa === 'NOS' || n.endsWith('RNOS') || n.endsWith('RSE'))) {
+      return 'ENCONTRAR_PERSONA';
+    }
+    if (glosa === 'CONTAR' && ((i > 0 && V.pronombresContar.has(bajas[i - 1])) || siguiente === 'QUE'
+        || (n !== 'CUENTE' && n !== 'CONTAR' && V.cliticosContar.some((c) => n.endsWith(c))))) {
+      return 'CONTAR_INFORMACION';
+    }
+    return glosa;
   }
 
   /** "cocina" (COCINA / COCINAR) y "vino" (VINO / VENIR) según las palabras de al lado (v77). */
@@ -826,6 +855,7 @@ export class CerebroLocal {
         const noLem = this.noLematizar.has(n);
         glosa = this.sinonimos.get(n) || ((this.vocabulario.has(n) || noLem) ? n : this.verboBase(n))
           || (noLem ? null : this.sinCliticos(n)) || n;
+        glosa = this.#variante(glosa, n, i, bajas, normas, items);   // v83
       }
       if (this.haber.has(b) && i + 1 < bajas.length && (bajas[i + 1].endsWith('ado') || bajas[i + 1].endsWith('ido'))
           && tiempoVerbal === null) {
